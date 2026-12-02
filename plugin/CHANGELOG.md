@@ -1,5 +1,37 @@
 # Legion Changelog
 
+## 0.44.15
+
+The curl release. legion-cmd's shipped policy asked for approval on every `curl`,
+localhost included, and over seven days of session logs that rule blocked agents 68 times.
+The rule is gone, so `curl` now runs as typed. The range also holds a cutover of `main` to
+the 0.5 Cargo workspace (PR #1549, #1548) and its revert for the 0.44 freeze (PR #1551,
+#1550); together they change nothing, and this release ships no part of 0.5.
+
+Patch release: one entry removed from the shipped policy file. No change to the router, no
+new command or flag, no wire-format change and no schema migration.
+
+### Removed
+
+- **legion-cmd no longer asks before `curl`** (PR #1474, #1473). The `curl-network` entry,
+  added by #1253, was the only item in the `ask` list of `plugin/legion-cmd/policy.json`.
+  It sent every `curl` through the `legion cmd confirm` flow and then the operator's
+  prompt, behind `sudo`, inside `sh -c` and in pipelines as well. The list is now empty;
+  the key stays because the shipped-policy test requires it. No rule names `curl`, so the
+  router falls through to its default, and `legion cmd-check -- 'curl
+  http://localhost:8080'` and `legion cmd-check -- 'curl https://example.com'` both answer
+  `allow`. The never-run list and the power switches (`push-force`, `push-force-refspec`,
+  `merge-despite-failures`, `issue-close-force`) are unchanged. legion-cmd no longer limits
+  `curl` at all: a run recorded on the PR sent a file to an outside host under auto mode,
+  and the classifier allowed it. The operator accepted this because legion's nodes run with
+  `bypassPermissions`, where the classifier does not run; what stops a command there is the
+  user's own deny rules and legion-cmd's never-run list. The tests that used `curl` as their
+  example of an `ask` entry now use the shipped `issue-close-force` switch. The router's
+  `ask` behaviour, at every wrapper position and through confirmation, is now tested
+  against a policy written inside the test. A new integration test,
+  `curl_is_allowed_by_the_shipped_policy_through_the_real_binary`, runs both commands
+  through the real binary.
+
 ## 0.44.14
 
 The revised-rules release. A repo that revised a workflow rule with `--follows` lost it
