@@ -94,9 +94,10 @@
 //! # The repo
 //!
 //! `Context::repo` is derived once, in [`repo_for`], and validated there:
-//! `LEGION_REPO` when set, else the main checkout's directory name for the
-//! payload's `cwd` (a linked worktree's own folder name is never the repo),
-//! else `cwd`'s basename -- and whatever that yields must be a plain name
+//! `LEGION_REPO` when set, else the registered repo the payload's `cwd` lies
+//! in by watch.toml (a linked worktree maps to its main checkout's repo; no
+//! name is ever taken from a directory, #1479), else `None` -- and whatever
+//! that yields must be a plain name
 //! (ASCII letters, digits, `-`, `_`, `.`, not starting with `.`) or it is
 //! `None`. `cwd` is attacker-shaped input; a name that fails validation is
 //! not a repo, and no consumer re-validates or re-sanitizes it. Nothing in
@@ -128,7 +129,6 @@ use crate::cmd::replacement::{build_replacement, rewritable_field, shell_single_
 use crate::db::Database;
 use crate::error;
 use crate::recall::{ArchiveMode, RecallResult, consult_bm25, recall_bm25};
-use crate::telemetry::CmdIncidentRecord;
 use crate::timerange::TimeRange;
 
 /// Names the policy file directly. Checked before the plugin-root default so
@@ -595,8 +595,6 @@ trait CmdStore: Send + Sync {
     fn log(&self) -> IncidentLog;
     /// The agent a repo's commands are recorded under.
     fn agent_for(&self, repo: &str) -> String;
-    /// Sends a first no-go hit's operator notice (FR-CMD-027).
-    fn notify(&self, record: &CmdIncidentRecord) -> error::Result<()>;
 }
 
 /// The production store: the node's legion database, as the hook call's one
@@ -616,15 +614,12 @@ impl CmdStore for LocalCmdStore {
     fn agent_for(&self, repo: &str) -> String {
         crate::cmd::incident::agent_for(repo)
     }
-    fn notify(&self, record: &CmdIncidentRecord) -> error::Result<()> {
-        crate::cmd::incident::send_notice(record)
-    }
 }
 
 /// The hook mode's session work around route (#1237): pending drops before
 /// the lookups, live confirmations into the Context, and the incident record
 /// and confirmation use after route. The operator mode passes none to
-/// [`route_call`], so a dry run never records, notifies, or uses up a
+/// [`route_call`], so a dry run never records or uses up a
 /// confirmation.
 pub(crate) struct SessionWork {
     store: Arc<dyn CmdStore>,
@@ -750,7 +745,7 @@ pub(crate) fn route_call(
 ) -> Result<Routed, AdapterError> {
     // A policy file that cannot be read still leaves the built-in no-go list
     // in force (FR-CMD-025): route runs over an empty policy, so a no-go
-    // match is refused (and, in the hook mode, recorded and notified), and
+    // match is refused (and, in the hook mode, recorded), and
     // every other command is denied with the read error exactly as before. A
     // file that reads but does not parse is a different failure and denies
     // outright.
@@ -794,7 +789,10 @@ pub(crate) fn route_call(
         let routed: Routed = route(&worker_policy, &call, &ctx);
 
         if let (Some(work), Some((_, log)), Some(db)) = (session, &store, &db) {
-            let repo: String = repo.clone().unwrap_or_default();
+            // An incident record is a write legion makes by itself: outside a
+            // registered repo it lands under the session's registered repo,
+            // else `unregistered` (#1479).
+            let repo: String = crate::watch::own_write_repo(repo.clone(), None);
             let origin = Origin {
                 command: work.issued,
                 agent: work.store.agent_for(&repo),
@@ -802,9 +800,7 @@ pub(crate) fn route_call(
                 session_id: work.session.unwrap_or_default(),
                 cwd: cwd.unwrap_or_default(),
             };
-            record_outcome(&routed, &origin, db, log, now, &|record| {
-                work.store.notify(record)
-            })?;
+            record_outcome(&routed, &origin, db, log, now)?;
         }
         Ok(routed)
     })?;
@@ -1010,30 +1006,26 @@ pub(crate) fn configured_policy_path() -> Option<PathBuf> {
 }
 
 /// The repo a recall lookup is scoped to (see the module doc). `LEGION_REPO`
-/// when set and non-empty, else the name derived from `cwd`; `None` when
-/// neither yields a name that passes [`is_safe_repo_name`]. An unsafe
-/// `LEGION_REPO` is `None`, not a fall-through to `cwd`: an explicit override
-/// that fails validation is a misconfiguration, not a hint.
+/// when set and non-empty, else the registered repo `cwd` lies in (#1479);
+/// `None` when neither yields a name that passes [`is_safe_repo_name`]. An
+/// unsafe `LEGION_REPO` is `None`, not a fall-through to `cwd`: an explicit
+/// override that fails validation is a misconfiguration, not a hint.
 pub(crate) fn repo_for(legion_repo: Option<&str>, cwd: Option<&str>) -> Option<String> {
     let candidate: Option<String> = match legion_repo.filter(|value| !value.is_empty()) {
         Some(value) => Some(value.to_string()),
-        None => cwd.and_then(repo_name_from_cwd),
+        None => cwd.and_then(registered_repo_of),
     };
     candidate.filter(|name| is_safe_repo_name(name))
 }
 
-/// The main checkout's directory name for `cwd`, following
-/// `prelude.sh`'s `legion_hook_parse`: the parent of `git rev-parse
-/// --git-common-dir` when it holds a `.git` (a linked worktree resolves to
-/// its primary; a submodule's common dir sits under `.git/modules` and fails
-/// the check), else `cwd`'s own basename.
-fn repo_name_from_cwd(cwd: &str) -> Option<String> {
-    let path = Path::new(cwd);
-    let root: PathBuf = crate::inventory::git_common_dir(path)
-        .and_then(|common| common.parent().map(Path::to_path_buf))
-        .filter(|root| root.join(".git").exists())
-        .unwrap_or_else(|| path.to_path_buf());
-    root.file_name()?.to_str().map(str::to_string)
+/// The registered repo `cwd` lies in, by watch.toml; never a directory name.
+fn registered_repo_of(cwd: &str) -> Option<String> {
+    // A directory that does not exist lies in no repo; checked first so the
+    // data dir is never read for it.
+    Path::new(cwd).canonicalize().ok()?;
+    let watch_toml = crate::data_dir().ok()?.join("watch.toml");
+    let repos = crate::watch::list_repos_in_config(&watch_toml).ok()?;
+    crate::watch::registered_repo_for(&repos, Path::new(cwd))
 }
 
 /// True when `name` is a plain repo name: ASCII letters, digits, `-`, `_`,
@@ -1065,13 +1057,12 @@ fn record_outcome(
     db: &Database,
     log: &IncidentLog,
     now: DateTime<Utc>,
-    notify: &dyn Fn(&CmdIncidentRecord) -> error::Result<()>,
 ) -> Result<(), AdapterError> {
     let key: Option<&CommandKey> = routed.facts.command_key.as_ref();
     let failed = |e: error::LegionError| AdapterError::Record(e.to_string());
     match (&routed.decision, &routed.deciding) {
         (Decision::Deny(_), Deciding::NoGo { id }) => {
-            log.record_no_go(origin, id, key.map(CommandKey::as_str), now, notify)
+            log.record_no_go(origin, id, key.map(CommandKey::as_str), now)
                 .map_err(failed)?;
         }
         // The operator prompt: the second stage of an ask the agent already
@@ -1408,10 +1399,6 @@ mod tests {
     /// A confirmation store and incident log in a temporary directory.
     struct TempStore {
         dir: tempfile::TempDir,
-        /// The entry of every operator notice sent, in order.
-        notices: Mutex<Vec<String>>,
-        /// When set, every notice fails with this text.
-        notice_failure: Option<String>,
     }
 
     impl TempStore {
@@ -1439,23 +1426,11 @@ mod tests {
         fn agent_for(&self, repo: &str) -> String {
             format!("agent-of-{repo}")
         }
-        fn notify(&self, record: &CmdIncidentRecord) -> error::Result<()> {
-            if let Some(failure) = &self.notice_failure {
-                return Err(error::LegionError::Telemetry(failure.clone()));
-            }
-            self.notices
-                .lock()
-                .expect("notices lock")
-                .push(record.entry.clone().unwrap_or_default());
-            Ok(())
-        }
     }
 
     fn temp_store() -> Arc<TempStore> {
         Arc::new(TempStore {
             dir: tempfile::tempdir().expect("tempdir"),
-            notices: Mutex::new(Vec::new()),
-            notice_failure: None,
         })
     }
 
@@ -1932,7 +1907,7 @@ mod tests {
             Ok(confirm_policy()),
             Arc::new(StubLookups(Lookup::Empty)),
             store.clone(),
-            None,
+            Some("legion".to_string()),
             no_answers(),
             TEST_DEADLINE,
         )
@@ -1956,8 +1931,7 @@ mod tests {
             reason: Some("the agent's reason".to_string()),
         };
         let policy = parse_policy(&confirm_policy()).expect("policy");
-        crate::cmd::confirm::confirm(&request, &policy, &db, &store.log(), at, &|_| Ok(()))
-            .expect("confirmed");
+        crate::cmd::confirm::confirm(&request, &policy, &db, &store.log(), at).expect("confirmed");
     }
 
     #[test]
@@ -1985,42 +1959,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_no_go_hit_in_a_session_notifies_the_operator_once_per_entry() {
-        let store = temp_store();
-        run(&store, "rm -rf /", "s1");
-        run(&store, "rm -fr /", "s1");
-        run(&store, ":(){ :|:& };:", "s1");
-        run(&store, "rm -rf /", "s2");
-        assert_eq!(
-            store.notices.lock().expect("notices lock").clone(),
-            vec![
-                "rm-recursive-force-root".to_string(),
-                "fork-bomb".to_string(),
-                "rm-recursive-force-root".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_notice_that_fails_to_send_is_recorded_and_the_command_stays_refused() {
-        let store = Arc::new(TempStore {
-            dir: tempfile::tempdir().expect("tempdir"),
-            notices: Mutex::new(Vec::new()),
-            notice_failure: Some("inbox unreachable".to_string()),
-        });
-        let response = run(&store, "rm -rf /", "s1");
-        assert_denied(&response);
-        assert!(!reason(&response).contains(legion_cmd::NO_GO_INSTEAD));
-        assert!(
-            records(&store)[0]
-                .notice_error
-                .as_deref()
-                .is_some_and(|e| e.contains("inbox unreachable"))
-        );
-    }
-
-    #[test]
-    fn an_unreadable_policy_still_refuses_records_and_notifies_a_no_go_hit() {
+    fn an_unreadable_policy_still_refuses_and_records_a_no_go_hit() {
         // FR-CMD-025: the built-ins apply when the policy file is absent.
         let store = temp_store();
         let unread = || {
@@ -2044,10 +1983,6 @@ mod tests {
         let rows = records(&store);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].kind, crate::telemetry::CmdIncidentKind::NoGo);
-        assert_eq!(
-            store.notices.lock().expect("notices lock").clone(),
-            vec!["rm-recursive-force-root".to_string()]
-        );
 
         // Every other command is still denied with the read error, as before.
         let response = respond_with(
@@ -2066,10 +2001,10 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_policy_refuses_records_and_notifies_wrapped_no_go_hits() {
+    fn an_unreadable_policy_refuses_and_records_wrapped_no_go_hits() {
         // The wrapped forms, not just the bare one: with no policy file the
         // built-in no-go check resolves the wrapper itself (FR-CMD-025), and
-        // each hit is refused, recorded once, and notified once.
+        // each hit is refused and recorded once.
         for (command, entry) in [
             ("sudo rm -rf /", "rm-recursive-force-root"),
             ("env FOO=bar mkfs.ext4 /dev/sda1", "mkfs-device"),
@@ -2100,11 +2035,6 @@ mod tests {
             assert_eq!(rows[0].kind, crate::telemetry::CmdIncidentKind::NoGo);
             assert_eq!(rows[0].command, command);
             assert_eq!(rows[0].entry.as_deref(), Some(entry), "{command}");
-            assert_eq!(
-                store.notices.lock().expect("notices lock").clone(),
-                vec![entry.to_string()],
-                "{command}"
-            );
         }
     }
 
@@ -2244,9 +2174,6 @@ mod tests {
             fn agent_for(&self, repo: &str) -> String {
                 repo.to_string()
             }
-            fn notify(&self, _record: &CmdIncidentRecord) -> error::Result<()> {
-                Ok(())
-            }
         }
         let response = respond_with(
             &session_payload("curl example.com", "s1"),
@@ -2254,8 +2181,6 @@ mod tests {
             Arc::new(StubLookups(Lookup::Empty)),
             Arc::new(BrokenStore(TempStore {
                 dir: tempfile::tempdir().expect("tempdir"),
-                notices: Mutex::new(Vec::new()),
-                notice_failure: None,
             })),
             None,
             no_answers(),
@@ -2304,7 +2229,7 @@ mod tests {
             Ok(POLICY.to_string()),
             Arc::new(FailingLookups),
             temp_store(),
-            None,
+            Some("legion".to_string()),
             no_answers(),
             TEST_DEADLINE,
         )
@@ -2318,10 +2243,16 @@ mod tests {
     fn a_fetched_lookup_reaches_route_and_the_rule_decides() {
         // With both lookups fetched, the rule's own deny fires -- proof the
         // results are wired into `Context`, not fetched and dropped.
-        let response = respond_stub(
+        let response = respond_with(
             &fetch_payload("https://example.com", Some(REPO_CWD)),
-            POLICY,
-        );
+            Ok(POLICY.to_string()),
+            Arc::new(StubLookups(Lookup::Empty)),
+            temp_store(),
+            Some("legion".to_string()),
+            no_answers(),
+            TEST_DEADLINE,
+        )
+        .response;
         assert_denied(&response);
         assert_eq!(
             reason(&response),
@@ -2345,7 +2276,7 @@ mod tests {
             Ok(POLICY.to_string()),
             lookups.clone(),
             temp_store(),
-            None,
+            Some("legion".to_string()),
             no_answers(),
             TEST_DEADLINE,
         )
@@ -2408,7 +2339,7 @@ mod tests {
             Ok(POLICY.to_string()),
             lookups,
             temp_store(),
-            None,
+            Some("legion".to_string()),
             no_answers(),
             ROUTE_DEADLINE,
         )
@@ -2448,8 +2379,8 @@ mod tests {
     }
 
     #[test]
-    fn a_cwd_outside_git_falls_back_to_its_basename() {
-        assert_eq!(repo_for(None, Some(REPO_CWD)), Some("legion".to_string()));
+    fn an_unregistered_cwd_names_no_repo_not_its_basename() {
+        assert_eq!(repo_for(None, Some(REPO_CWD)), None);
         assert_eq!(repo_for(None, None), None);
     }
 
@@ -2490,45 +2421,6 @@ mod tests {
         .response;
         assert_denied(&response);
         assert!(lookups.calls().is_empty());
-    }
-
-    #[test]
-    fn a_worktree_cwd_names_the_main_checkout_not_the_worktree() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let repo_dir = dir.path().join("main-repo");
-        std::fs::create_dir_all(&repo_dir).expect("mkdir");
-        let config = dir.path().join("empty.gitconfig");
-        std::fs::write(&config, "").expect("write config");
-        let git = |args: &[&str]| {
-            let out = std::process::Command::new("git")
-                .current_dir(&repo_dir)
-                .env("GIT_CONFIG_GLOBAL", &config)
-                .env("GIT_CONFIG_SYSTEM", &config)
-                .args([
-                    "-c",
-                    "user.name=t",
-                    "-c",
-                    "user.email=t@example.invalid",
-                    "-c",
-                    "commit.gpgsign=false",
-                ])
-                .args(args)
-                .output()
-                .expect("git spawns");
-            assert!(
-                out.status.success(),
-                "git {args:?}: {}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        };
-        git(&["init", "-q"]);
-        git(&["commit", "--allow-empty", "-q", "-m", "initial"]);
-        git(&["worktree", "add", "-q", "wt", "-b", "feature"]);
-        let worktree = repo_dir.join("wt");
-        assert_eq!(
-            repo_for(None, worktree.to_str()),
-            Some("main-repo".to_string())
-        );
     }
 
     // -- quoting -----------------------------------------------------------------
@@ -3222,9 +3114,6 @@ mod tests {
             }
             fn agent_for(&self, repo: &str) -> String {
                 repo.to_string()
-            }
-            fn notify(&self, _record: &CmdIncidentRecord) -> error::Result<()> {
-                Ok(())
             }
         }
         for tool in ["Grep", "Glob", "Read"] {

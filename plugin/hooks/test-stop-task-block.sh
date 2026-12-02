@@ -10,8 +10,9 @@
 #   run alongside it is GONE (#931 removed the card surface with no
 #   card-free replacement for local "accepted" claim state) -- there is no
 #   longer a first gate to test here.
-# - Reflection nudge (#569): fires via hookSpecificOutput.additionalContext
-#   (non-error, continues the turn), NOT decision:block.
+# - A clean Stop (no gate fires) produces no output and does not continue
+#   the turn (#1491). The turn-kind prompt that used to ride here moved to
+#   UserPromptSubmit (turn-kind.sh, tested in test-turn-kind.sh).
 # Also covers post-task-state.sh (still writes the task event log for other
 # consumers) and the watch-pty / session-end (#492/#493) bypass paths.
 #
@@ -30,14 +31,7 @@ STOP_HOOK="$CLAUDE_PLUGIN_ROOT/hooks/stop.sh"
 
 SESSION="test-session-461"
 
-# Seed work marker so the reflection nudge can fire. legion_hash_str comes
-# from the prelude (sourced by make_plugin_root) -- the same hash the hooks
-# use, so the marker paths agree by construction.
 CWD="/tmp/legion-test"
-CWD_HASH=$(legion_hash_str "$CWD")
-touch "/tmp/legion-work-${CWD_HASH}"
-# make_plugin_root installed a $WORK-cleanup trap; extend it with the /tmp markers.
-trap 'rm -rf "$WORK" /tmp/legion-work-'"${CWD_HASH}"' /tmp/legion-reflected-'"${CWD_HASH}" EXIT
 
 echo "==> post-task-state appends create event"
 echo "{\"session_id\":\"${SESSION}\",\"tool_name\":\"TaskCreate\",\"tool_input\":{\"subject\":\"Ship the thing\"},\"tool_response\":{\"id\":\"1\",\"status\":\"pending\"}}" | bash "$POST_HOOK"
@@ -60,34 +54,18 @@ assert_contains "names bypass env on the delegated gate" "$out" 'LEGION_SKIP_STO
 echo "==> stop hook does NOT block when no delegated work item needs attention"
 out=$(echo "{\"cwd\":\"${CWD}\",\"session_id\":\"no-delegated-session\"}" | bash "$STOP_HOOK")
 assert_not_contains "no dead-delegated work item -> no block from the gate" "$out" 'no longer verifiably live'
-# That call fell through to the reflection nudge and touched the shared
-# per-CWD marker; clear it so the dedicated nudge tests below still see a
-# clean slate (same cleanup discipline used throughout this file).
-rm -f "/tmp/legion-reflected-${CWD_HASH}"
 
-echo "==> clean board: stop nudges for reflection via additionalContext (#569)"
-# No FAKE_DELEGATED_NEEDS_ATTENTION -> the liveness gate does not fire ->
-# reflection path. It must emit hookSpecificOutput.additionalContext, NOT
-# decision:block.
+echo "==> clean board: a Stop with no gate firing emits nothing (#1491)"
+# No FAKE_DELEGATED_NEEDS_ATTENTION and no pending replies -> neither gate
+# fires, and nothing continues the turn.
 out=$(echo "{\"cwd\":\"${CWD}\",\"session_id\":\"${SESSION}\"}" | bash "$STOP_HOOK")
-assert_contains "reflection nudge fires" "$out" 'Drop one thing a teammate would not have known walking in cold'
-assert_contains "nudge uses additionalContext" "$out" '"hookEventName": "Stop"'
-assert_not_contains "nudge is NOT a block decision" "$out" '"decision": "block"'
+rc=$?
+assert_empty "clean Stop produces no output" "$out"
+assert_rc "clean Stop exits 0" 0 "$rc"
 
-# Clean up reflection marker for next test
-rm -f "/tmp/legion-reflected-${CWD_HASH}"
-
-echo "==> reflection nudge is one-shot (marker guard)"
-# First call set the marker above; a second call must not re-nudge.
-touch "/tmp/legion-reflected-${CWD_HASH}"
-out=$(echo "{\"cwd\":\"${CWD}\",\"session_id\":\"${SESSION}\"}" | bash "$STOP_HOOK")
-assert_empty "marker suppresses a second nudge" "$out"
-rm -f "/tmp/legion-reflected-${CWD_HASH}"
-
-echo "==> stop_hook_active suppresses the nudge (loop guard, #569)"
+echo "==> a clean Stop under stop_hook_active also emits nothing"
 out=$(echo "{\"cwd\":\"${CWD}\",\"session_id\":\"${SESSION}\",\"stop_hook_active\":true}" | bash "$STOP_HOOK")
-assert_empty "stop_hook_active path produces no nudge" "$out"
-rm -f "/tmp/legion-reflected-${CWD_HASH}"
+assert_empty "stop_hook_active path produces no output" "$out"
 
 echo "==> bypass via LEGION_SKIP_STOP_BLOCK=1 exits 0"
 out=$(echo "{\"cwd\":\"${CWD}\",\"session_id\":\"${SESSION}\"}" | FAKE_DELEGATED_NEEDS_ATTENTION="item-42" LEGION_SKIP_STOP_BLOCK=1 bash "$STOP_HOOK")
@@ -127,12 +105,5 @@ assert_file_not_contains "missing LEGION_WAKE_ATTEMPT_ID suppresses handoff" \
 echo "==> no session_id: hook passes through"
 out=$(echo "{\"cwd\":\"${CWD}\"}" | bash "$STOP_HOOK")
 assert_not_contains "missing session_id passes through" "$out" '"decision": "block"'
-
-# Clean up reflection marker before final test
-rm -f "/tmp/legion-reflected-${CWD_HASH}"
-
-echo "==> clean board, work present: reflection nudge fires"
-out=$(echo "{\"cwd\":\"${CWD}\",\"session_id\":\"no-card-session\"}" | bash "$STOP_HOOK")
-assert_contains "nudge fires on a clean board" "$out" 'Drop one thing a teammate would not have known walking in cold'
 
 finish_tests

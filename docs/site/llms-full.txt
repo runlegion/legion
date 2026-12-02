@@ -583,7 +583,7 @@ QUALITY-GATE
 
 Records a quality-gate result (clean/issues plus findings) keyed on the current
 HEAD commit, so it cannot be faked via a file flag. The skill runners
-(legion-simplify, legion-pr-write, legion-review, legion-verify) record here;
+(legion-pr-write, legion-review, legion-verify) record here;
 `legion pr create` and `legion done` verify these gates before proceeding.
 Results live in the HEAD-keyed quality_gates table.
 
@@ -609,10 +609,10 @@ Manages the full pull-request lifecycle via work-source plugins.
         create          Create a PR. Requires --repo and --title; optional
                         --body, --base, --head, --draft, --labels, --reviewer,
                         --task (kanban card to link; stores PR URL on the card).
-                        Gates on clean legion-simplify AND legion-pr-write quality
-                        gates on HEAD. --skip-gates is bootstrap-only (use when
-                        the branch IS the simplify skill); writes an audit row so
-                        it cannot be done silently.
+                        Gates on a clean legion-pr-write quality gate on HEAD.
+                        --skip-gates is bootstrap-only (use when the branch IS
+                        the pr-write skill); writes an audit row so it cannot
+                        be done silently.
         list            List open PRs with review status.
         checks          Show CI check status; exits non-zero if any check is not
                         in a known passing or in-flight state (fail-closed on
@@ -1154,8 +1154,8 @@ incrementally via has_column checks):
        to report alive | stale | absent.
 
 Additional tables not covered by the numbered migration sequence:
-    quality_gates       HEAD-keyed gate results (legion-simplify, legion-pr-write,
-                        legion-review, legion-verify) that pr create and done
+    quality_gates       HEAD-keyed gate results (legion-pr-write, legion-review,
+                        legion-verify) that pr create and done
                         verify.
     scip_indexes        (v0.10.0) Persistent SCIP protobuf index storage keyed on
                         (repo, lang) with sha2 content addressing; the backing
@@ -1362,6 +1362,10 @@ SESSIONSTART / STARTUP (two hooks fire sequentially):
        of each session: walks the identity chain via `legion chain --full` and
        injects full doctrine (push-minimal/pull-deep).
 
+       The UserPromptSubmit turn-kind hook fires on every prompt: injects one
+       line, "Nothing to act on here unless you learn something new. If you
+       do, reflect it.", before the agent answers.
+
 SESSIONSTART / COMPACT:
 
     post-compact.sh (timeout 15s):
@@ -1394,16 +1398,16 @@ PRECOMPACT:
 STOP:
 
     stop.sh (timeout 10s, v0.14.0+):
-       Hard-blocks stopping while an Accepted kanban card exists.
-       decision:block surfaces the board-derived goal (the active card's
-       acceptance criteria from `legion goal --repo <repo>`) and nudges an
-       end-of-work reflection via additionalContext.
+       Runs two gates in order: delegated-work liveness (decision:block when
+       work delegated to a watch-spawned attempt is no longer verifiably
+       live) and pending replies (decision:block while a directed ask is
+       unanswered, via `legion pending-replies --directed`). A Stop that
+       trips neither produces no output and does not continue the turn.
 
        Bypass: LEGION_SKIP_STOP_BLOCK=1. Suppressed under watch-pty.
 
        A companion PostToolUse task-state hook records per-session
-       TaskCreate/TaskUpdate status so the Stop hook can also block on
-       incomplete TaskList items.
+       TaskCreate/TaskUpdate status to a task event log.
 
        SubagentStop hook (v0.16.3): persists a spawned subagent's transcript
        tail as a domain=checkpoint reflection (tagged subagent,auto) and
@@ -1530,18 +1534,12 @@ PLUGIN SKILLS
         doctrine. Order: recall -> consult -> then grep/glob/read.
         Allowed tools: Bash, Read.
 
-    legion-simplify     User-invocable (/legion:legion-simplify).
-        Reviews the branch diff for duplicate logic, needless abstraction, and
-        stringly-typed state. Emits structured JSON findings and records the
-        simplify gate via `legion quality-gate record` that `legion pr create`
-        requires. Run on every feature branch before the PR.
-
     legion-pr-write     (v0.16.2) User-invocable (/legion:legion-pr-write).
         Composes the PR body as an articulation-as-verification forcing function:
         map each acceptance criterion to the change satisfying it with evidence;
         state what was deliberately not done; validate with
-        `legion pr write-check`. Records a clean legion-pr-write gate on success.
-        Run after /legion:legion-simplify, before review.
+        `legion pr write-check`. Records a clean legion-pr-write gate on success
+        that `legion pr create` requires. Run before review.
 
     legion-review       (v0.17.2) User-invocable (/legion:legion-review).
         The review gate between pr-write and verify. Orchestrates parallel
@@ -1676,8 +1674,8 @@ PROJECT LAYOUT
         commands/       Slash command skills
         agents/         Agent definitions (legion-prime, dungeon-master,
                         legion-explore, legion-review)
-        skills/         Skill definitions (legion-memory, legion-simplify,
-                        legion-pr-write, legion-review, legion-verify)
+        skills/         Skill definitions (legion-memory, legion-pr-write,
+                        legion-review, legion-verify)
         verbs/          TOML verb manifests defining wake shapes (v0.17.0)
         channel/        MCP server for real-time team channel (TypeScript/Bun)
     install.sh          Standalone installer (curl|bash)
@@ -1686,8 +1684,8 @@ PROJECT LAYOUT
 DESIGN PRINCIPLES
 ================================================================================
 
-Reflections store transferable expertise, not changelogs. The Stop hook asks
-"what would you tell another agent who hits this problem tomorrow?"
+Reflections store transferable expertise, not changelogs. Ask "what would
+you tell another agent who hits this problem tomorrow?"
 
 Boost/decay provides emergent quality without manual curation. Useful knowledge
 rises via boost (recall_count). Unused knowledge fades via decay. Floor of 0.1

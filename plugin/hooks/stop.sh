@@ -1,7 +1,8 @@
 #!/bin/bash
 # Legion Stop hook.
 #
-# Three-layer enforcement on every Stop event:
+# Two gates on every Stop event. A Stop that trips neither produces no
+# output and does not continue the turn (#1491).
 #
 # 1. DELEGATED WORK LIVENESS GATE (#778, card-free since #931). A work item
 #    delegated to a watch-spawned wake attempt is sound only while an
@@ -64,22 +65,16 @@
 #    legion has never heard of at all. Ignores stop_hook_active for the
 #    same reason gate 1 does: the obligation must keep blocking across a
 #    continuation, not just once -- the harness's 8-block cap is its own
-#    backstop. Placed BEFORE gate 3's marker checks on purpose: an ask can
-#    be open on a Stop that touched no files (no WORK_MARKER) and this
-#    gate must still fire on that Stop, not only on ones that happened to
-#    do file work. Clears itself: replying to the signal (never `--to
+#    backstop. Clears itself: replying to the signal (never `--to
 #    all`, which retires nothing) is what empties `pending-replies` next
 #    time (`cli::signal::handle_signal`'s `retire_answered_signals`
 #    retires the ask on reply), not a marker file.
 #
-# 3. REFLECTION PROMPT. If work happened this session and the reflection
-#    hasn't fired yet, nudge for one via hookSpecificOutput.additionalContext
-#    (#569) -- non-error feedback that continues the turn so the agent acts on
-#    it, WITHOUT the hook-error labeling and 8-block cap that decision:block
-#    incurs. One-shot per session ($MARKER) + stop_hook_active guarded. Skip
-#    when nothing was learned.
+# The turn-kind prompt (#1477) used to run here as gate 3, emitted as Stop
+# additionalContext on every Stop. That continued every turn, so #1491 moved
+# it to turn-kind.sh on UserPromptSubmit, where it arrives before the answer.
 #
-# Bypass: LEGION_SKIP_STOP_BLOCK=1 env skips all three gates. Writes a
+# Bypass: LEGION_SKIP_STOP_BLOCK=1 env skips both gates. Writes a
 # telemetry row via `legion telemetry record-bypass` so the escape is
 # visible to #440's summary.
 
@@ -89,19 +84,9 @@ source "${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/prelude.sh" 2>/dev/null || exit 0
 source "${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/emit.sh" 2>/dev/null || exit 0
 
 legion_hook_parse || exit 0
-# stop_hook_active is true when this Stop was itself triggered by a prior hook
-# continuation. The reflection nudge (which now continues the turn via
-# additionalContext, #569) honors it as a loop guard so a continuation we
-# caused does not re-nudge. The delegated-liveness block deliberately ignores
-# it -- that gate must keep firing while a dead delegation exists (the
-# 8-block cap is its own backstop).
-STOP_ACTIVE=$(echo "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null)
-
 if [ -z "$CWD" ]; then
   exit 0
 fi
-
-CWD_HASH=$(legion_hash_str "$CWD")
 
 # Session-end handoff (#493): optimistic expediter for the watch
 # reaper. Lets the reaper skip a poll cycle when the agent has cleanly
@@ -240,55 +225,6 @@ To bypass (rare, diagnostics or explicit operator session-end), set LEGION_SKIP_
   fi
 fi
 
-# ---------- (3) Reflection prompt ----------
-#
-# Prevent re-fires: one reflect prompt per session
-MARKER="/tmp/legion-reflected-${CWD_HASH}"
-if [ -f "$MARKER" ]; then
-  # Agent is exiting (no block fired); fire the #493 handoff so the
-  # reaper can skip a poll cycle.
-  session_end_handoff
-  exit 0
-fi
-
-# Skip if session had no real work
-WORK_MARKER="/tmp/legion-work-${CWD_HASH}"
-if [ ! -f "$WORK_MARKER" ]; then
-  # Same as above -- clean exit path, fire the handoff.
-  session_end_handoff
-  exit 0
-fi
-
-# Loop guard: if this Stop is itself a hook-induced continuation, the nudge
-# already fired -- do not re-emit. The on-disk $MARKER is the primary guard
-# (the next Stop hits the marker check above and exits 0); this is the
-# belt-and-suspenders for additionalContext's continue-the-turn behavior.
-if [ "$STOP_ACTIVE" = "true" ]; then
-  session_end_handoff
-  exit 0
-fi
-
-touch "$MARKER"
-
-REASON="Drop one thing a teammate would not have known walking in cold -- a gotcha, a hidden invariant, how something actually works. Not what you did; the finding itself. A finding is never a record of what a person said or decided, nor a status. Store it: legion reflect --repo $REPO --text '<finding>'. Skip if nothing surprising came up."
-
-# Budget reminder (#524) -- the "on stop" half of surfacing the autonomy
-# budget. Tells the agent, as it wraps up, that it has sanctioned units left
-# to self-direct more work, so stopping is a choice, not a default. Fail-open:
-# any error leaves BUDGET empty and the reflection prompt fires unchanged.
-BUDGET=$("$LEGION" autonomy status --repo "$REPO" --banner 2>/dev/null)
-if [ -n "$BUDGET" ]; then
-  REASON="${REASON}
-
-${BUDGET}"
-fi
-
-# #569: the reflection nudge continues the turn via additionalContext, NOT
-# decision:block. Verified against CC 2.1.168: Stop additionalContext is
-# "non-error feedback that continues the conversation" -- the agent receives
-# the nudge and acts on it, but without the hook-error labeling and the
-# 8-consecutive-block cap that decision:block incurs. The delegated-liveness
-# gate above stays a hard decision:block on purpose (it must be able to
-# refuse the stop, and wants the cap as a safety valve); this softer nudge is
-# the right tool for a once-per-session prompt the agent should act on.
-emit_context "Stop" "$REASON"
+# Neither gate fired: the turn ends cleanly, with no output (#1491).
+session_end_handoff
+exit 0

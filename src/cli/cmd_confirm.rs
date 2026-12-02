@@ -21,7 +21,7 @@ use legion_cmd::{Policy, parse_policy};
 use crate::cli::util::open_db;
 use crate::cmd::confirm::{ConfirmError, ConfirmRequest, confirm};
 use crate::cmd::hook::{LEGION_REPO_ENV, configured_policy_path, repo_for};
-use crate::cmd::incident::{CONFIRMATION_TTL, IncidentLog, Origin, agent_for, send_notice};
+use crate::cmd::incident::{CONFIRMATION_TTL, IncidentLog, Origin, agent_for};
 use crate::error;
 
 /// The environment variable Claude Code sets in every Bash tool subprocess to
@@ -82,7 +82,11 @@ fn run_confirm(reason: Option<String>, command: &str) -> Result<(), ConfirmError
         .map(|dir| dir.display().to_string())
         .unwrap_or_default();
     let legion_repo: Option<String> = std::env::var(LEGION_REPO_ENV).ok();
-    let repo: String = repo_for(legion_repo.as_deref(), Some(&cwd)).unwrap_or_default();
+    // The confirmation's incident record is a write legion makes by itself:
+    // outside a registered repo it files under the session's registered
+    // repo, else `unregistered` (#1479).
+    let repo: String =
+        crate::watch::own_write_repo(repo_for(legion_repo.as_deref(), Some(&cwd)), None);
     let request = ConfirmRequest {
         origin: Origin {
             command: command.to_string(),
@@ -95,14 +99,7 @@ fn run_confirm(reason: Option<String>, command: &str) -> Result<(), ConfirmError
     };
     let db = open_db().map_err(|e| ConfirmError::Store(e.to_string()))?;
     let now = Utc::now();
-    let stored = confirm(
-        &request,
-        &policy,
-        &db,
-        &IncidentLog::production(),
-        now,
-        &send_notice,
-    )?;
+    let stored = confirm(&request, &policy, &db, &IncidentLog::production(), now)?;
     println!(
         "confirmed for this session until {}: {}",
         (stored.recorded_at + CONFIRMATION_TTL).to_rfc3339(),
@@ -232,15 +229,8 @@ mod tests {
             // One quoted argument: routed as typed, refused as a no-go.
             let argv: Vec<String> = words(&[typed]);
             let command: &str = command_arg(&argv).expect("one argument");
-            let err = confirm(
-                &request(command),
-                &Policy::default(),
-                &db,
-                &log,
-                now,
-                &|_| Ok(()),
-            )
-            .expect_err("a no-go command is never confirmed");
+            let err = confirm(&request(command), &Policy::default(), &db, &log, now)
+                .expect_err("a no-go command is never confirmed");
             match err {
                 ConfirmError::NoGo { entry } => assert_eq!(entry, "git-force-push-main", "{typed}"),
                 other => panic!("`{typed}` expected NoGo, got {other:?}"),
@@ -275,7 +265,7 @@ mod tests {
         ] {
             let argv: Vec<String> = words(&[typed]);
             let command: &str = command_arg(&argv).expect("one argument");
-            let err = confirm(&request(command), &policy, &db, &log, now, &|_| Ok(()))
+            let err = confirm(&request(command), &policy, &db, &log, now)
                 .expect_err("a no-go command is never confirmed");
             match err {
                 ConfirmError::NoGo { entry } => assert_eq!(entry, want, "{typed}"),
@@ -322,8 +312,7 @@ mod tests {
             // One quoted argument: the stored key is the hook's key.
             let argv: Vec<String> = words(&[typed]);
             let command: &str = command_arg(&argv).expect("one argument");
-            let stored = confirm(&request(command), &policy, &db, &log, now, &|_| Ok(()))
-                .expect("confirmed");
+            let stored = confirm(&request(command), &policy, &db, &log, now).expect("confirmed");
 
             // The key route computes for the same command in the hook.
             let unconfirmed = route(&policy, &bash(typed), &Context::default());

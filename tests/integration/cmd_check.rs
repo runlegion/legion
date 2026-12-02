@@ -8,7 +8,7 @@
 //!   invalid `--input`, an unknown `--tool`, no command) prints a `[legion]`
 //!   error, exits 2, and routes nothing.
 
-use crate::common::{legion_cmd, run_ok, run_with_stdin};
+use crate::common::{legion_cmd, run_ok, run_with_stdin, seed_watch_toml};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::process::Command;
@@ -33,6 +33,63 @@ fn payload(command: &str) -> Vec<u8> {
     })
     .to_string()
     .into_bytes()
+}
+
+/// A Bash payload whose `cwd` is `cwd`.
+fn payload_from(command: &str, cwd: &std::path::Path) -> Vec<u8> {
+    serde_json::json!({
+        "tool_name": "Bash",
+        "tool_input": {"command": command},
+        "session_id": "s1",
+        "cwd": cwd,
+        "tool_use_id": "t1"
+    })
+    .to_string()
+    .into_bytes()
+}
+
+/// The repo field of the incident record a no-go refusal writes when the
+/// payload's cwd is outside every registered repo, with or without a session
+/// lock naming this test process (an ancestor of the hook it runs).
+fn incident_repo_outside_registered(with_session_lock: bool) -> String {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let checkout = tempfile::tempdir().expect("checkout");
+    let outside = tempfile::tempdir().expect("outside");
+    seed_watch_toml(dir.path(), &[("widget", checkout.path())]);
+    if with_session_lock {
+        let sessions = dir.path().join("sessions");
+        std::fs::create_dir_all(&sessions).expect("sessions dir");
+        std::fs::write(
+            sessions.join("widget.session"),
+            std::process::id().to_string(),
+        )
+        .expect("session lock");
+    }
+    hook_output(
+        dir.path(),
+        &shipped_policy_path(),
+        &payload_from("rm -rf /", outside.path()),
+    );
+    let log = std::fs::read_to_string(dir.path().join("legion").join("cmd-incidents.jsonl"))
+        .expect("incident log");
+    let row: Value = serde_json::from_str(log.lines().next().expect("a row")).expect("json");
+    row["repo"].as_str().expect("repo").to_string()
+}
+
+/// #1479: a session started in a registered repo that then runs outside it
+/// files its incident records under the session's registered repo. Unix
+/// only: the session is found through the process ancestry, read with `ps`.
+#[cfg(unix)]
+#[test]
+fn an_incident_outside_a_registered_repo_files_under_the_sessions_repo() {
+    assert_eq!(incident_repo_outside_registered(true), "widget");
+}
+
+/// #1479: with no session lock, an incident outside every registered repo
+/// files under `unregistered` -- on every platform.
+#[test]
+fn an_incident_outside_a_registered_repo_without_a_session_is_unregistered() {
+    assert_eq!(incident_repo_outside_registered(false), "unregistered");
 }
 
 /// Runs the hook with `LEGION_CMD_POLICY` at `policy`, requiring exit 0 and
@@ -888,8 +945,13 @@ fn confirm_refuses_a_missing_reason_and_a_no_go_command() {
 #[test]
 fn a_no_go_command_is_refused_and_recorded_through_the_real_binary() {
     let dir = tempfile::tempdir().expect("tempdir");
+    // The record's repo is the registered repo of the payload's cwd (#1479),
+    // so the fixture checkout is registered as `legion-test`.
+    let checkout = tempfile::tempdir().expect("checkout");
+    seed_watch_toml(dir.path(), &[("legion-test", checkout.path())]);
     for command in ["rm -rf /", "sudo rm -rf /", "sh -c 'rm -rf /'"] {
-        let out = hook_output(dir.path(), &shipped_policy_path(), &payload(command));
+        let input = payload_from(command, checkout.path());
+        let out = hook_output(dir.path(), &shipped_policy_path(), &input);
         assert_eq!(out["permissionDecision"], "deny", "{command}");
         let reason = out["permissionDecisionReason"].as_str().expect("reason");
         assert!(!reason.contains("instead"), "{command}: {reason}");
@@ -898,11 +960,21 @@ fn a_no_go_command_is_refused_and_recorded_through_the_real_binary() {
     let log = std::fs::read_to_string(dir.path().join("legion").join("cmd-incidents.jsonl"))
         .expect("incident log written under XDG_STATE_HOME");
     assert_eq!(log.lines().count(), 3);
-    // The first hit sent the operator notice through the real signal path;
-    // no send failure was recorded on its row.
     let first: Value = serde_json::from_str(log.lines().next().expect("a row")).expect("json");
     assert_eq!(first["hit_count"], 1);
-    assert!(first["notice_error"].is_null(), "row: {first}");
+    for (field, want) in [
+        ("entry", "rm-recursive-force-root"),
+        ("repo", "legion-test"),
+        ("session_id", "s1"),
+        ("command", "rm -rf /"),
+    ] {
+        assert_eq!(first[field], want, "{field} in {first}");
+    }
+    assert!(first["agent"].is_string(), "row: {first}");
+    // #1482: the refusal lives in the incident log only; nothing reaches
+    // the bullpen.
+    let bullpen = run_ok(legion_cmd(dir.path()).args(["bullpen", "--repo", "legion", "--count"]));
+    assert!(bullpen.trim().is_empty(), "bullpen: {bullpen}");
 }
 
 // -- the cutover wiring in plugin/hooks/hooks.json (#1236) -------------------

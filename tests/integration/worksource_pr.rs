@@ -946,7 +946,7 @@ fn pr_view_surfaces_malformed_plugin_json_as_worksource_error() {
 /// `legion quality-gate record` writes a row and prints a UUIDv7 on stdout.
 ///
 /// Uses "legion-review" -- a skill with no check validator -- rather than
-/// "legion-simplify": since #780, `record --result clean` is refused for a
+/// "legion-pr-write": since #780, `record --result clean` is refused for a
 /// check-gated skill (see `quality_gate_record_refuses_clean_for_check_gated_skill`
 /// below), and this test exercises the generic record mechanics, not that
 /// distinction.
@@ -955,13 +955,15 @@ fn quality_gate_record_prints_id() {
     let gate_repo = gate_fixture_repo();
     let dir = tempfile::tempdir().unwrap();
 
-    let id = run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    let id = run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
         "legion-review",
         "--result",
         "clean",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]))
     .trim()
     .to_string();
@@ -969,20 +971,22 @@ fn quality_gate_record_prints_id() {
 }
 
 /// #780: `quality-gate record --result clean` is refused for a skill with a
-/// check validator (legion-simplify, legion-pr-write) -- a clean gate for
-/// those can only be earned via `quality-gate check`.
+/// check validator (legion-pr-write) -- a clean gate for it can only be
+/// earned via `pr write-check`.
 #[test]
 fn quality_gate_record_refuses_clean_for_check_gated_skill() {
     let gate_repo = gate_fixture_repo();
     let dir = tempfile::tempdir().unwrap();
 
-    let (_stdout, stderr) = run_fail(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    let (_stdout, stderr) = run_fail(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
-        "legion-simplify",
+        "legion-pr-write",
         "--result",
         "clean",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]));
     assert!(
         stderr.contains("check validator"),
@@ -998,6 +1002,105 @@ fn quality_gate_record_refuses_clean_for_check_gated_skill() {
     );
 }
 
+/// #1516: `quality-gate record` refuses a record with missing, empty, or
+/// whitespace-only `--details-json`, and records nothing.
+#[test]
+fn quality_gate_record_refuses_empty_details() {
+    let gate_repo = gate_fixture_repo();
+    let dir = tempfile::tempdir().unwrap();
+    let base = [
+        "quality-gate",
+        "record",
+        "--skill",
+        "legion-review",
+        "--result",
+        "clean",
+    ];
+
+    for extra in [
+        &[][..],
+        &["--details-json", ""][..],
+        &["--details-json", "  \n"][..],
+    ] {
+        let (_stdout, stderr) = run_fail(
+            legion_cmd_in(dir.path(), gate_repo.path())
+                .args(base)
+                .args(extra),
+        );
+        assert!(
+            stderr.contains("--details-json is missing or empty"),
+            "expected an empty-details refusal for {extra:?}, got: {stderr}"
+        );
+    }
+
+    let stdout = run_ok(legion_cmd(dir.path()).args(["quality-gate", "list", "--json"]));
+    let arr: Vec<serde_json::Value> = serde_json::from_str(&stdout).expect("expected JSON array");
+    assert!(
+        arr.is_empty(),
+        "a refused record must not write a row, got: {arr:?}"
+    );
+}
+
+/// #1516: a `--details-json` that parses to an empty payload, or whose
+/// `notes` is blank, is empty evidence -- refused, nothing recorded.
+#[test]
+fn quality_gate_record_refuses_empty_object_details() {
+    assert_empty_payload_refused("{}");
+}
+
+/// #1516: see `quality_gate_record_refuses_empty_object_details`.
+#[test]
+fn quality_gate_record_refuses_blank_notes_details() {
+    assert_empty_payload_refused(r#"{"notes":""}"#);
+}
+
+fn assert_empty_payload_refused(details: &str) {
+    let gate_repo = gate_fixture_repo();
+    let dir = tempfile::tempdir().unwrap();
+    let (_stdout, stderr) = run_fail(legion_cmd_in(dir.path(), gate_repo.path()).args([
+        "quality-gate",
+        "record",
+        "--skill",
+        "legion-review",
+        "--result",
+        "clean",
+        "--details-json",
+        details,
+    ]));
+    assert!(
+        stderr.contains("--details-json is missing or empty"),
+        "expected an empty-details refusal for {details}, got: {stderr}"
+    );
+
+    let stdout = run_ok(legion_cmd(dir.path()).args(["quality-gate", "list", "--json"]));
+    let arr: Vec<serde_json::Value> = serde_json::from_str(&stdout).expect("expected JSON array");
+    assert!(
+        arr.is_empty(),
+        "a refused record must not write a row, got: {arr:?}"
+    );
+}
+
+/// #1516: a bare test name is evidence -- its wording is not judged (#1507).
+#[test]
+fn quality_gate_record_records_bare_test_name_details() {
+    let gate_repo = gate_fixture_repo();
+    let dir = tempfile::tempdir().unwrap();
+
+    let id = run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
+        "quality-gate",
+        "record",
+        "--skill",
+        "legion-review",
+        "--result",
+        "clean",
+        "--details-json",
+        "tests::retry_path",
+    ]))
+    .trim()
+    .to_string();
+    assert_uuid_format(&id);
+}
+
 /// #780: `record --result issues` is still allowed for a check-gated skill --
 /// only a manufactured "clean" is the ground-truth risk.
 ///
@@ -1011,11 +1114,11 @@ fn quality_gate_record_allows_issues_for_check_gated_skill() {
     let dir = tempfile::tempdir().unwrap();
     let details = r#"{"findings":[{"file":"src/foo.rs","line":1,"severity":"MED","summary":"x"}]}"#;
 
-    let id = run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    let id = run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
-        "legion-simplify",
+        "legion-pr-write",
         "--result",
         "issues",
         "--findings-count",
@@ -1042,11 +1145,11 @@ fn quality_gate_record_with_details() {
         {"file":"src/bar.rs","line":2,"severity":"LOW","summary":"b"}
     ]}"#;
 
-    let id = run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    let id = run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
-        "legion-simplify",
+        "legion-pr-write",
         "--result",
         "issues",
         "--findings-count",
@@ -1076,7 +1179,7 @@ fn quality_gate_record_issues_result_with_malformed_details_json_is_refused() {
     let malformed =
         r#"[{"severity":"MED","file":"x.rs","issue":"bad","fix":"do X","blocking":false}]"#;
 
-    let (_stdout, stderr) = run_fail(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    let (_stdout, stderr) = run_fail(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
@@ -1154,7 +1257,7 @@ fn quality_gate_record_issues_result_with_conforming_details_json_persists_and_d
         {"file":"x.rs","line":12,"severity":"MED","summary":"real problem"}
     ]}"#;
 
-    let id = run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    let id = run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
@@ -1232,7 +1335,7 @@ fn quality_gate_record_refuses_detached_head() {
     let details = r#"{"findings":[{"file":"x.rs","line":1,"severity":"MED","summary":"x"}]}"#;
 
     for result in ["clean", "issues"] {
-        let (_stdout, stderr) = run_fail(legion_cmd(dir.path()).current_dir(repo.path()).args([
+        let (_stdout, stderr) = run_fail(legion_cmd_in(dir.path(), repo.path()).args([
             "quality-gate",
             "record",
             "--skill",
@@ -1247,46 +1350,6 @@ fn quality_gate_record_refuses_detached_head() {
             "expected the detached-HEAD refusal, got: {stderr}"
         );
     }
-
-    let gates = run_ok(legion_cmd(dir.path()).args(["quality-gate", "list", "--json"]));
-    let gates: Vec<serde_json::Value> = serde_json::from_str(&gates).expect("JSON array");
-    assert!(gates.is_empty(), "no gate row may be recorded: {gates:?}");
-    let findings = run_ok(legion_cmd(dir.path()).args(["quality-gate", "finding-list", "--json"]));
-    let findings: Vec<serde_json::Value> = serde_json::from_str(&findings).expect("JSON array");
-    assert!(
-        findings.is_empty(),
-        "no finding row may be recorded: {findings:?}"
-    );
-}
-
-/// #1403: `quality-gate check` from a detached HEAD exits 1 naming
-/// `git switch`, and records no gate row and no finding row.
-#[test]
-fn quality_gate_check_refuses_detached_head() {
-    let dir = tempfile::tempdir().unwrap();
-    let repo = gate_fixture_repo();
-    run_git_fixture(repo.path(), &["checkout", "-q", "--detach"]);
-    let artic_file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(artic_file.path(), "# Simplify articulation\n").unwrap();
-
-    let (_stdout, stderr) = run_fail(legion_cmd(dir.path()).current_dir(repo.path()).args([
-        "quality-gate",
-        "check",
-        "--skill",
-        "legion-simplify",
-        "--result",
-        "issues",
-        "--findings-count",
-        "1",
-        "--findings-json",
-        r#"[{"file":"x.rs","line":1,"severity":"MED","summary":"x"}]"#,
-        "--articulation-file",
-        artic_file.path().to_str().unwrap(),
-    ]));
-    assert!(
-        stderr.contains("git switch"),
-        "expected the detached-HEAD refusal, got: {stderr}"
-    );
 
     let gates = run_ok(legion_cmd(dir.path()).args(["quality-gate", "list", "--json"]));
     let gates: Vec<serde_json::Value> = serde_json::from_str(&gates).expect("JSON array");
@@ -1316,7 +1379,7 @@ fn quality_gate_pending_finding_is_scoped_to_its_repo() {
         .to_owned();
     let details = r#"{"findings":[{"file":"x.rs","line":1,"severity":"MED","summary":"x"}]}"#;
 
-    run_ok(legion_cmd(dir.path()).current_dir(repo_a.path()).args([
+    run_ok(legion_cmd_in(dir.path(), repo_a.path()).args([
         "quality-gate",
         "record",
         "--skill",
@@ -1336,17 +1399,11 @@ fn quality_gate_pending_finding_is_scoped_to_its_repo() {
         "legion-review",
         "--result",
         "clean",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ];
-    run_ok(
-        legion_cmd(dir.path())
-            .current_dir(repo_b.path())
-            .args(clean),
-    );
-    let (_stdout, stderr) = run_fail(
-        legion_cmd(dir.path())
-            .current_dir(repo_a.path())
-            .args(clean),
-    );
+    run_ok(legion_cmd_in(dir.path(), repo_b.path()).args(clean));
+    let (_stdout, stderr) = run_fail(legion_cmd_in(dir.path(), repo_a.path()).args(clean));
     assert!(
         stderr.contains("x.rs"),
         "the pending finding must refuse clean in its own repo, got: {stderr}"
@@ -1394,18 +1451,18 @@ fn pr_create_refuses_without_quality_gate() {
     // The gate KEY stays bare -- it is the `quality_gates.skill` value written by
     // `legion quality-gate record` and read by `get_quality_gate`.
     assert!(
-        stderr.contains("no clean legion-simplify gate"),
+        stderr.contains("no clean legion-pr-write gate"),
         "error should name the bare gate key, got: {stderr}"
     );
     // The invocation HINT carries the `legion:` plugin prefix. Claude Code 2.1.216
     // restored the prefix on plugin skills declaring `name:` frontmatter, so the bare
     // form no longer resolves and must not regress back into the hint.
     assert!(
-        stderr.contains("/legion:legion-simplify"),
+        stderr.contains("/legion:legion-pr-write"),
         "error should guide toward the prefixed skill invocation, got: {stderr}"
     );
     assert!(
-        !stderr.contains("Run /legion-simplify"),
+        !stderr.contains("Run /legion-pr-write"),
         "run hint must not use the bare skill name, which no longer resolves: {stderr}"
     );
 }
@@ -1434,12 +1491,54 @@ fn pr_create_skip_gates_bypasses_gate_check() {
         .output()
         .unwrap();
 
-    // Should fail, but NOT with the "no clean legion-simplify gate" message.
+    // Should fail, but NOT with the "no clean legion-pr-write gate" message.
     // It fails later because no watch.toml entry exists for "no-such-repo".
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        !stderr.contains("no clean legion-simplify gate"),
+        !stderr.contains("no clean legion-pr-write gate"),
         "skip-gates should bypass gate error, got: {stderr}"
+    );
+}
+
+/// #1501: `legion pr create` opens the PR with a clean pr-write gate on HEAD
+/// and no simplify gate. The gate is earned through `pr write-check` (a clean
+/// pr-write row cannot be recorded any other way), then `pr create` reaches
+/// the stub's `create-pr` verb and prints the new PR's url.
+#[cfg(unix)]
+#[test]
+fn pr_create_succeeds_with_pr_write_gate_and_no_simplify_gate() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let plugin_root = tempfile::tempdir().unwrap();
+    let stub = r##"#!/bin/bash
+set -e
+case "${1:-}" in
+  view-issue)
+    cat <<'BODY'
+{"url":"https://example.com/issues/7","number":7,"title":"stub issue","body":"Why it matters.\n\n## Acceptance criteria\n- crit one\n- crit two\n","labels":[],"assignees":null,"state":"OPEN"}
+BODY
+    ;;
+  create-pr)
+    echo '{"url":"https://example.com/pull/99","number":99}'
+    ;;
+  *)
+    echo "stub: unknown subcommand $1" >&2
+    exit 2
+    ;;
+esac
+"##;
+    setup_pr_read_stub(data_dir.path(), plugin_root.path(), stub);
+
+    let body_file = data_dir.path().join("pr-body.md");
+    std::fs::write(&body_file, substantive_body()).unwrap();
+    run_ok(pr_read_cmd(data_dir.path(), plugin_root.path()).args(write_check_args(&body_file)));
+
+    let stdout = run_ok(
+        pr_read_cmd(data_dir.path(), plugin_root.path())
+            .args(["pr", "create", "--repo", "stub", "--title", "My PR"]),
+    );
+    assert!(
+        stdout.contains("https://example.com/pull/99"),
+        "pr create should open the PR with only the pr-write gate, got: {stdout}"
     );
 }
 
@@ -1545,6 +1644,36 @@ fn pr_write_check_passes_substantive_body_and_reports_clean() {
         stdout.contains("2 mapping entries"),
         "expected one mapping entry per criterion, got: {stdout}"
     );
+}
+
+/// #1479: `issue view` and `pr write-check` take `owner/repo` as well as the
+/// short name, mapped through the watch.toml `github` field.
+#[cfg(unix)]
+#[test]
+fn issue_view_and_pr_write_check_accept_owner_repo() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let plugin_root = tempfile::tempdir().unwrap();
+    setup_pr_read_stub(
+        data_dir.path(),
+        plugin_root.path(),
+        &view_issue_stub_plugin(),
+    );
+    let body_file = data_dir.path().join("pr-body.md");
+    std::fs::write(&body_file, substantive_body()).unwrap();
+    let mut args = write_check_args(&body_file);
+    let repo_value = args.iter().position(|a| a == "stub").expect("--repo stub");
+    args[repo_value] = "owner/stub".to_string();
+    let stdout = run_ok(pr_read_cmd(data_dir.path(), plugin_root.path()).args(&args));
+    assert!(stdout.contains("pr-write gate clean"), "{stdout}");
+
+    run_ok(pr_read_cmd(data_dir.path(), plugin_root.path()).args([
+        "issue",
+        "view",
+        "--repo",
+        "owner/stub",
+        "--number",
+        "7",
+    ]));
 }
 
 /// Count `legion.gate` predictions, all of them or only those `--issue`
@@ -2722,9 +2851,9 @@ fn quality_gate_list_empty_json_prints_empty_array() {
 
 /// `legion quality-gate list` shows recorded rows in the human table.
 ///
-/// legion-simplify records "issues" and legion-review records "clean": since
+/// legion-pr-write records "issues" and legion-review records "clean": since
 /// #780, `record --result clean` is refused for a check-gated skill
-/// (legion-simplify has one), so the mix is swapped from a legion-simplify
+/// (legion-pr-write has one), so the mix is swapped from a legion-pr-write
 /// row's usual verdict -- this test only cares that both result strings
 /// render, not which skill carries which.
 #[test]
@@ -2735,27 +2864,31 @@ fn quality_gate_list_shows_recorded_rows() {
     // Seed two rows with different skills. No --findings-count here: this
     // test only checks that skill/result render, and #1008's contradiction
     // guard now refuses a positive count with no matching --details-json.
-    run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
-        "legion-simplify",
+        "legion-pr-write",
         "--result",
         "issues",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]));
-    run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
         "legion-review",
         "--result",
         "clean",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]));
 
     let stdout = run_ok(legion_cmd(dir.path()).args(["quality-gate", "list"]));
     assert!(
-        stdout.contains("legion-simplify"),
-        "expected simplify row in list output, got: {stdout}"
+        stdout.contains("legion-pr-write"),
+        "expected pr-write row in list output, got: {stdout}"
     );
     assert!(
         stdout.contains("legion-review"),
@@ -2777,24 +2910,28 @@ fn quality_gate_list_filter_by_skill() {
     let gate_repo = gate_fixture_repo();
     let dir = tempfile::tempdir().unwrap();
 
-    // legion-simplify records "issues" (#780: "clean" is refused for a
+    // legion-pr-write records "issues" (#780: "clean" is refused for a
     // check-gated skill via `record`) -- irrelevant to this test, which
     // filters on skill name, not result.
-    run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
-        "legion-simplify",
+        "legion-pr-write",
         "--result",
         "issues",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]));
-    run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
         "legion-review",
         "--result",
         "issues",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]));
 
     let stdout =
@@ -2804,8 +2941,8 @@ fn quality_gate_list_filter_by_skill() {
         "expected review row, got: {stdout}"
     );
     assert!(
-        !stdout.contains("legion-simplify"),
-        "simplify row should be filtered out, got: {stdout}"
+        !stdout.contains("legion-pr-write"),
+        "pr-write row should be filtered out, got: {stdout}"
     );
 }
 
@@ -2821,15 +2958,17 @@ fn quality_gate_list_filter_by_result() {
         {"file":"src/bar.rs","line":2,"severity":"LOW","summary":"b"}
     ]}"#;
 
-    run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
         "s",
         "--result",
         "clean",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]));
-    run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
@@ -2883,13 +3022,15 @@ fn quality_gate_void_marks_row_and_stays_visible_in_list() {
     let gate_repo = gate_fixture_repo();
     let dir = tempfile::tempdir().unwrap();
 
-    let id = run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    let id = run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
         "legion-review",
         "--result",
         "clean",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]))
     .trim()
     .to_string();
@@ -2935,23 +3076,27 @@ fn quality_gate_void_links_superseding_row() {
     let gate_repo = gate_fixture_repo();
     let dir = tempfile::tempdir().unwrap();
 
-    let old_id = run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    let old_id = run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
         "legion-review",
         "--result",
         "clean",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]))
     .trim()
     .to_string();
-    let new_id = run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    let new_id = run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
         "legion-review",
         "--result",
         "clean",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]))
     .trim()
     .to_string();
@@ -3010,11 +3155,11 @@ fn quality_gate_list_json_emits_array_with_details() {
     // this record succeeds.
     let details = r#"{"findings":[{"file":"src/foo.rs","line":1,"severity":"MED","summary":"a"}]}"#;
 
-    run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
-        "legion-simplify",
+        "legion-pr-write",
         "--result",
         "issues",
         "--findings-count",
@@ -3030,7 +3175,7 @@ fn quality_gate_list_json_emits_array_with_details() {
     assert_eq!(arr.len(), 1, "expected one row");
 
     let row = &arr[0];
-    assert_eq!(row["skill"].as_str().unwrap(), "legion-simplify");
+    assert_eq!(row["skill"].as_str().unwrap(), "legion-pr-write");
     assert_eq!(row["result"].as_str().unwrap(), "issues");
     assert_eq!(row["findings_count"].as_u64().unwrap(), 1);
     // details field must be present in JSON output.
@@ -3066,7 +3211,7 @@ fn quality_gate_stats_empty_json_prints_empty_array() {
 /// `legion quality-gate stats` shows per-skill aggregates in the human table.
 ///
 /// Uses "legion-review" -- a mixed clean/issues run pair recorded via
-/// `record` -- rather than "legion-simplify": #780 refuses `record --result
+/// `record` -- rather than "legion-pr-write": #780 refuses `record --result
 /// clean` for a check-gated skill, and legion-review has no check validator,
 /// so it is the real skill this recording pattern is legitimate for.
 #[test]
@@ -3077,15 +3222,17 @@ fn quality_gate_stats_shows_per_skill_aggregates() {
     // 2 runs for legion-review: 1 clean, 1 issues (1 finding). #1008: the
     // issues run's --findings-count 1 needs a matching --details-json entry
     // or the contradiction guard refuses it.
-    run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
         "legion-review",
         "--result",
         "clean",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]));
-    run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
@@ -3122,19 +3269,21 @@ fn quality_gate_stats_json_shape() {
     // refused by the separate finding-resolution gate (#773) for carrying
     // unresolved prior findings -- stats aggregation is order-independent,
     // so recording clean first sidesteps that unrelated guard entirely.
-    run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
         "s",
         "--result",
         "clean",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]));
     // #1008: each issues run's --findings-count 1 needs a matching
     // --details-json entry or the contradiction guard refuses it. Distinct
     // file per run so persist_raw_findings's dedup does not collapse them.
     for file in ["src/foo.rs", "src/bar.rs"] {
-        run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+        run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
             "quality-gate",
             "record",
             "--skill",
@@ -3177,744 +3326,40 @@ fn quality_gate_stats_filter_by_skill() {
     let gate_repo = gate_fixture_repo();
     let dir = tempfile::tempdir().unwrap();
 
-    // legion-simplify records "issues" (#780: "clean" is refused for a
+    // legion-pr-write records "issues" (#780: "clean" is refused for a
     // check-gated skill via `record`) -- irrelevant to this test, which
     // filters on skill name, not result.
-    run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
-        "legion-simplify",
+        "legion-pr-write",
         "--result",
         "issues",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]));
-    run_ok(legion_cmd(dir.path()).current_dir(gate_repo.path()).args([
+    run_ok(legion_cmd_in(dir.path(), gate_repo.path()).args([
         "quality-gate",
         "record",
         "--skill",
         "legion-review",
         "--result",
         "issues",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
     ]));
 
     let stdout = run_ok(legion_cmd(dir.path()).args([
         "quality-gate",
         "stats",
         "--skill",
-        "legion-simplify",
+        "legion-pr-write",
         "--json",
     ]));
     let arr: Vec<serde_json::Value> = serde_json::from_str(&stdout).expect("expected JSON array");
     assert_eq!(arr.len(), 1, "expected only one skill row");
-    assert_eq!(arr[0]["skill"].as_str().unwrap(), "legion-simplify");
-}
-
-// ---------------------------------------------------------------------------
-// quality-gate check end-to-end tests (#665).
-//
-// These tests require a real git repo so `git_changed_files` can probe base
-// refs and run `git diff`. Each test creates a temp repo with a `main` branch
-// and a feature branch, writes an articulation file to a second tempdir, and
-// runs `legion quality-gate check` via `legion_cmd` against a separate data dir.
-// ---------------------------------------------------------------------------
-
-/// Set up a minimal git repo with a `main` branch (one seed commit) and a
-/// feature branch with one changed file (`src/foo.rs`). Returns the repo dir.
-///
-/// Every git invocation runs via `run_git_fixture`: explicit tempdir
-/// `current_dir` plus per-invocation `-c user.name`/`-c user.email`/`-c
-/// commit.gpgsign=false` -- never a `git config` write -- so the fixture
-/// cannot poison the enclosing real checkout's config (#723).
-fn setup_git_repo_with_feature_branch() -> tempfile::TempDir {
-    let repo = gate_repo_dir();
-    let rp = repo.path();
-
-    run_git_fixture(rp, &["init", "-b", "main"]);
-
-    // Seed commit on main so `main` resolves as a real ref.
-    std::fs::write(rp.join("README.md"), "seed\n").unwrap();
-    run_git_fixture(rp, &["add", "README.md"]);
-    run_git_fixture(rp, &["commit", "-m", "seed"]);
-
-    // Feature branch: add one changed file.
-    run_git_fixture(rp, &["checkout", "-b", "feat/test"]);
-    std::fs::create_dir_all(rp.join("src")).unwrap();
-    std::fs::write(rp.join("src/foo.rs"), "// changed\n").unwrap();
-    run_git_fixture(rp, &["add", "src/foo.rs"]);
-    run_git_fixture(rp, &["commit", "-m", "add foo"]);
-
-    repo
-}
-
-/// Build a substantive articulation that covers `src/foo.rs` with enough prose
-/// to clear the word-count threshold.
-fn good_articulation_for_foo() -> String {
-    "# Simplify articulation\n\n\
-     ### src/foo.rs\n\
-     Checked for duplicate logic, unnecessary abstraction, stringly-typed state, \
-     hand-rolled standard library dupes, copy-paste variation, and error swallowing. \
-     No issues found: `fn foo` at src/foo.rs:1 has a single responsibility and the \
-     error handling propagates via the `?` operator throughout.\n"
-        .to_string()
-}
-
-/// quality-gate check: a valid articulation passes, records exactly one gate
-/// row for HEAD, and the row is visible via `quality-gate list --json`.
-#[cfg(unix)]
-#[test]
-fn quality_gate_check_passing_articulation_records_gate_row() {
-    let _config_guard = RealRepoConfigGuard::new();
-    let repo = setup_git_repo_with_feature_branch();
-    let data_dir = tempfile::tempdir().unwrap();
-    let artic_file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(artic_file.path(), good_articulation_for_foo()).unwrap();
-
-    let stdout = run_ok(legion_cmd(data_dir.path()).current_dir(repo.path()).args([
-        "quality-gate",
-        "check",
-        "--skill",
-        "legion-simplify",
-        "--result",
-        "clean",
-        "--articulation-file",
-        artic_file.path().to_str().unwrap(),
-    ]));
-    assert!(
-        stdout.contains("accepted"),
-        "expected acceptance message, got: {stdout}"
-    );
-
-    // Exactly one gate row must be recorded.
-    let list_out = run_ok(legion_cmd(data_dir.path()).args([
-        "quality-gate",
-        "list",
-        "--skill",
-        "legion-simplify",
-        "--json",
-    ]));
-    let rows: serde_json::Value = serde_json::from_str(&list_out).expect("expected JSON");
-    let arr = rows.as_array().expect("expected array");
-    assert_eq!(
-        arr.len(),
-        1,
-        "expected exactly one gate row, got: {list_out}"
-    );
-    assert_eq!(arr[0]["result"].as_str().unwrap(), "clean");
-    // #779: the resolved base is recorded even on the default (no --base)
-    // path, not only on an explicit override -- "which base the
-    // articulation covered" must be visible for every gate, not just the
-    // unusual ones.
-    assert_eq!(
-        arr[0]["base"].as_str(),
-        Some("main"),
-        "expected the default-resolved base 'main' recorded on the gate row, got: {list_out}"
-    );
-}
-
-/// quality-gate check: a failing articulation (missing coverage) exits non-zero
-/// AND records NO gate row. This is the security-relevant path: the absence of
-/// a row is what blocks `legion pr create` from proceeding.
-#[cfg(unix)]
-#[test]
-fn quality_gate_check_failing_articulation_exits_nonzero_and_records_no_row() {
-    let _config_guard = RealRepoConfigGuard::new();
-    let repo = setup_git_repo_with_feature_branch();
-    let data_dir = tempfile::tempdir().unwrap();
-    // Articulation is empty -- no entries at all, so src/foo.rs is uncovered.
-    let artic_file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(artic_file.path(), "# No entries\n").unwrap();
-
-    let (_stdout, stderr) = run_fail(legion_cmd(data_dir.path()).current_dir(repo.path()).args([
-        "quality-gate",
-        "check",
-        "--skill",
-        "legion-simplify",
-        "--result",
-        "clean",
-        "--articulation-file",
-        artic_file.path().to_str().unwrap(),
-    ]));
-    assert!(
-        stderr.contains("FAILED") || stderr.contains("missing coverage"),
-        "expected failure message in stderr, got: {stderr}"
-    );
-
-    // No row must have been recorded -- the gate on HEAD is absent.
-    let list_out = run_ok(legion_cmd(data_dir.path()).args([
-        "quality-gate",
-        "list",
-        "--skill",
-        "legion-simplify",
-        "--json",
-    ]));
-    let rows: serde_json::Value = serde_json::from_str(&list_out).expect("expected JSON");
-    let arr = rows.as_array().expect("expected array");
-    assert_eq!(
-        arr.len(),
-        0,
-        "expected zero gate rows after articulation refusal, got: {list_out}"
-    );
-}
-
-/// quality-gate check: when run outside a git repo, git_changed_files returns
-/// a hard error and the command exits non-zero without recording a gate row.
-/// This exercises the "git not in work tree" branch introduced in #665.
-#[cfg(unix)]
-#[test]
-fn quality_gate_check_outside_git_repo_exits_nonzero() {
-    // /tmp is never inside a git repo.
-    let outside_git = std::path::PathBuf::from("/tmp");
-    let data_dir = tempfile::tempdir().unwrap();
-    let artic_file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(artic_file.path(), good_articulation_for_foo()).unwrap();
-
-    let (_stdout, stderr) = run_fail(legion_cmd(data_dir.path()).current_dir(&outside_git).args([
-        "quality-gate",
-        "check",
-        "--skill",
-        "legion-simplify",
-        "--result",
-        "clean",
-        "--articulation-file",
-        artic_file.path().to_str().unwrap(),
-    ]));
-    // The error must name git or the work-tree context.
-    assert!(
-        stderr.contains("git") || stderr.contains("work-tree") || stderr.contains("repo"),
-        "expected a git/repo error for non-git directory, got: {stderr}"
-    );
-
-    // No gate row must have been recorded.
-    let list_out = run_ok(legion_cmd(data_dir.path()).args([
-        "quality-gate",
-        "list",
-        "--skill",
-        "legion-simplify",
-        "--json",
-    ]));
-    let rows: serde_json::Value = serde_json::from_str(&list_out).expect("expected JSON");
-    assert_eq!(
-        rows.as_array().unwrap().len(),
-        0,
-        "expected zero gate rows after git failure, got: {list_out}"
-    );
-}
-
-/// quality-gate check: when run in a git repo that has no main/origin/main ref
-/// AND HEAD has a parent commit, the command exits non-zero with a descriptive
-/// error. This exercises the "base ref missing but HEAD has parent" hard-error
-/// branch -- the path that previously passed vacuously.
-#[cfg(unix)]
-#[test]
-fn quality_gate_check_no_base_ref_with_parent_commit_exits_nonzero() {
-    let _config_guard = RealRepoConfigGuard::new();
-    let repo = gate_repo_dir();
-    let rp = repo.path();
-
-    // Use a non-standard default branch name so neither `main` nor
-    // `origin/main` is present. The repo has two commits (seed + feature),
-    // so HEAD does have a parent.
-    run_git_fixture(rp, &["init", "-b", "trunk"]);
-    std::fs::write(rp.join("README.md"), "seed\n").unwrap();
-    run_git_fixture(rp, &["add", "README.md"]);
-    run_git_fixture(rp, &["commit", "-m", "seed"]);
-    std::fs::write(rp.join("change.rs"), "// changed\n").unwrap();
-    run_git_fixture(rp, &["add", "change.rs"]);
-    run_git_fixture(rp, &["commit", "-m", "feature"]);
-
-    let data_dir = tempfile::tempdir().unwrap();
-    let artic_file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(artic_file.path(), good_articulation_for_foo()).unwrap();
-
-    let (_stdout, stderr) = run_fail(legion_cmd(data_dir.path()).current_dir(rp).args([
-        "quality-gate",
-        "check",
-        "--skill",
-        "legion-simplify",
-        "--result",
-        "clean",
-        "--articulation-file",
-        artic_file.path().to_str().unwrap(),
-    ]));
-    assert!(
-        stderr.contains("main") || stderr.contains("base ref"),
-        "expected error about missing base ref, got: {stderr}"
-    );
-
-    // No gate row recorded.
-    let list_out = run_ok(legion_cmd(data_dir.path()).args([
-        "quality-gate",
-        "list",
-        "--skill",
-        "legion-simplify",
-        "--json",
-    ]));
-    let rows: serde_json::Value = serde_json::from_str(&list_out).expect("expected JSON");
-    assert_eq!(
-        rows.as_array().unwrap().len(),
-        0,
-        "expected zero gate rows after base-ref-missing error, got: {list_out}"
-    );
-}
-
-/// quality-gate check: a genuine initial commit (no `main`/`origin/main` ref
-/// AND HEAD has no parent) passes vacuously -- but must not do so silently.
-/// #669: the vacuous-pass branch now warns on stderr even though the command
-/// exits zero and records a clean gate.
-#[cfg(unix)]
-#[test]
-fn quality_gate_check_initial_commit_vacuous_pass_warns_on_stderr() {
-    let _config_guard = RealRepoConfigGuard::new();
-    let repo = gate_repo_dir();
-    let rp = repo.path();
-
-    // A non-standard branch name (neither `main` nor `origin/main`) with a
-    // single commit -- HEAD has no parent, so this is a genuine initial
-    // commit, not a misconfigured base ref.
-    run_git_fixture(rp, &["init", "-b", "trunk"]);
-    std::fs::write(rp.join("README.md"), "seed\n").unwrap();
-    run_git_fixture(rp, &["add", "README.md"]);
-    run_git_fixture(rp, &["commit", "-m", "seed"]);
-
-    let data_dir = tempfile::tempdir().unwrap();
-    // The changed-file set is empty on this path, so an articulation with no
-    // entries at all is vacuously accepted.
-    let artic_file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(artic_file.path(), "# No changed files\n").unwrap();
-
-    let out = run_ok_output(legion_cmd(data_dir.path()).current_dir(rp).args([
-        "quality-gate",
-        "check",
-        "--skill",
-        "legion-simplify",
-        "--result",
-        "clean",
-        "--articulation-file",
-        artic_file.path().to_str().unwrap(),
-    ]));
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("initial commit") && stderr.contains("vacuously"),
-        "expected the vacuous-pass path to warn on stderr, got: {stderr}"
-    );
-
-    // The gate is still recorded -- this is a pass, just a noted one.
-    let list_out = run_ok(legion_cmd(data_dir.path()).args([
-        "quality-gate",
-        "list",
-        "--skill",
-        "legion-simplify",
-        "--json",
-    ]));
-    let rows: serde_json::Value = serde_json::from_str(&list_out).expect("expected JSON");
-    assert_eq!(
-        rows.as_array().unwrap().len(),
-        1,
-        "expected one gate row recorded on the vacuous pass, got: {list_out}"
-    );
-}
-
-/// quality-gate check: non-ASCII file paths with core.quotePath are handled
-/// correctly. The path returned by git (unescaped, with core.quotePath=false)
-/// must match the `### <path>` heading, and the articulation must pass.
-#[cfg(unix)]
-#[test]
-fn quality_gate_check_non_ascii_path_roundtrips_correctly() {
-    let _config_guard = RealRepoConfigGuard::new();
-    let repo = gate_repo_dir();
-    let rp = repo.path();
-
-    run_git_fixture(rp, &["init", "-b", "main"]);
-    // Seed commit on main.
-    std::fs::write(rp.join("README.md"), "seed\n").unwrap();
-    run_git_fixture(rp, &["add", "README.md"]);
-    run_git_fixture(rp, &["commit", "-m", "seed"]);
-
-    // Feature branch: add a file with a non-ASCII name.
-    run_git_fixture(rp, &["checkout", "-b", "feat/nonascii"]);
-    std::fs::create_dir_all(rp.join("src")).unwrap();
-    // Use a UTF-8 filename. The file system must support this; macOS and
-    // Linux UTF-8 locales both do.
-    let nonascii_name = "src/cafe\u{0301}.rs"; // NFC: src/café.rs (combining acute)
-    std::fs::write(rp.join(nonascii_name), "// non-ascii\n").unwrap();
-    run_git_fixture(rp, &["add", nonascii_name]);
-    run_git_fixture(rp, &["commit", "-m", "add non-ascii file"]);
-
-    // Ask git what name it reports (with core.quotePath=false).
-    let reported_path = run_git_fixture_output(
-        rp,
-        &[
-            "-c",
-            "core.quotePath=false",
-            "diff",
-            "--name-only",
-            "main...HEAD",
-        ],
-    );
-    // The path must be non-empty and not octal-quoted.
-    assert!(
-        !reported_path.is_empty(),
-        "expected a path from git diff, got empty output"
-    );
-    assert!(
-        !reported_path.starts_with('"'),
-        "expected unquoted path, got: {reported_path}"
-    );
-
-    // Build an articulation that uses exactly the path git reported.
-    let articulation = format!(
-        "### {reported_path}\n\
-         Checked for duplicate logic, unnecessary abstraction, stringly-typed state, \
-         hand-rolled standard library dupes, copy-paste variation, and error swallowing. \
-         No issues found: a single trivial file with no structure. Verdict: clean.\n\
-         Evidence: {reported_path}:1 the lone declaration.\n"
-    );
-
-    let data_dir = tempfile::tempdir().unwrap();
-    let artic_file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(artic_file.path(), &articulation).unwrap();
-
-    let stdout = run_ok(legion_cmd(data_dir.path()).current_dir(rp).args([
-        "quality-gate",
-        "check",
-        "--skill",
-        "legion-simplify",
-        "--result",
-        "clean",
-        "--articulation-file",
-        artic_file.path().to_str().unwrap(),
-    ]));
-    assert!(
-        stdout.contains("accepted"),
-        "expected acceptance for non-ASCII path, got: {stdout}"
-    );
-}
-
-// --- quality-gate check --base override + R100 auto-clear tests (#779) ---
-
-/// Build a substantive articulation covering an arbitrary `path` with enough
-/// prose and a located-evidence line to clear both structural bars.
-fn good_articulation_for(path: &str) -> String {
-    format!(
-        "### {path}\n\
-         Checked for duplicate logic, unnecessary abstraction, stringly-typed state, \
-         hand-rolled standard library dupes, copy-paste variation, and error swallowing. \
-         No issues found: the single declaration in this file has one responsibility.\n\
-         Evidence: {path}:1 the lone declaration.\n"
-    )
-}
-
-/// `--base` overrides the default main/origin-main resolution: a stacked
-/// branch (`feat/child`, based on the still-unmerged `feat/base-branch`, not
-/// `main`) diffed with `--base feat/base-branch` sees only the child's own
-/// changes, and the resolved base is recorded on the gate row.
-#[cfg(unix)]
-#[test]
-fn quality_gate_check_base_override_scopes_to_stacked_branch_and_is_recorded() {
-    let _config_guard = RealRepoConfigGuard::new();
-    let repo = gate_repo_dir();
-    let rp = repo.path();
-
-    run_git_fixture(rp, &["init", "-b", "main"]);
-    std::fs::write(rp.join("README.md"), "seed\n").unwrap();
-    run_git_fixture(rp, &["add", "README.md"]);
-    run_git_fixture(rp, &["commit", "-m", "seed"]);
-
-    // Intermediate, still-unmerged base branch.
-    run_git_fixture(rp, &["checkout", "-b", "feat/base-branch"]);
-    std::fs::write(rp.join("base_only.rs"), "// base branch content\n").unwrap();
-    run_git_fixture(rp, &["add", "base_only.rs"]);
-    run_git_fixture(rp, &["commit", "-m", "base branch work"]);
-
-    // Child branch stacked on top of the (unmerged) base branch.
-    run_git_fixture(rp, &["checkout", "-b", "feat/child"]);
-    std::fs::write(rp.join("child_only.rs"), "// child branch content\n").unwrap();
-    run_git_fixture(rp, &["add", "child_only.rs"]);
-    run_git_fixture(rp, &["commit", "-m", "child branch work"]);
-
-    let data_dir = tempfile::tempdir().unwrap();
-    // Articulation covers ONLY child_only.rs -- correct when scoped to
-    // feat/base-branch...HEAD, but would leave base_only.rs (and README.md)
-    // uncovered against the default main...HEAD range.
-    let artic_file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(artic_file.path(), good_articulation_for("child_only.rs")).unwrap();
-
-    let stdout = run_ok(legion_cmd(data_dir.path()).current_dir(rp).args([
-        "quality-gate",
-        "check",
-        "--skill",
-        "legion-simplify",
-        "--result",
-        "clean",
-        "--articulation-file",
-        artic_file.path().to_str().unwrap(),
-        "--base",
-        "feat/base-branch",
-    ]));
-    assert!(
-        stdout.contains("accepted"),
-        "expected acceptance scoped to the stacked base, got: {stdout}"
-    );
-
-    // The resolved base is recorded on the gate row.
-    let list_out = run_ok(legion_cmd(data_dir.path()).args([
-        "quality-gate",
-        "list",
-        "--skill",
-        "legion-simplify",
-        "--json",
-    ]));
-    let rows: serde_json::Value = serde_json::from_str(&list_out).expect("expected JSON");
-    let arr = rows.as_array().expect("expected array");
-    assert_eq!(
-        arr.len(),
-        1,
-        "expected exactly one gate row, got: {list_out}"
-    );
-    assert_eq!(
-        arr[0]["base"].as_str(),
-        Some("feat/base-branch"),
-        "expected the --base override recorded on the gate row, got: {list_out}"
-    );
-}
-
-/// `--base` naming a ref that does not resolve is a hard error: no fallback
-/// to the default main/origin-main resolution, no gate recorded.
-#[cfg(unix)]
-#[test]
-fn quality_gate_check_base_unresolvable_ref_hard_errors() {
-    let _config_guard = RealRepoConfigGuard::new();
-    let repo = setup_git_repo_with_feature_branch();
-    let data_dir = tempfile::tempdir().unwrap();
-    let artic_file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(artic_file.path(), good_articulation_for_foo()).unwrap();
-
-    let (_stdout, stderr) = run_fail(legion_cmd(data_dir.path()).current_dir(repo.path()).args([
-        "quality-gate",
-        "check",
-        "--skill",
-        "legion-simplify",
-        "--result",
-        "clean",
-        "--articulation-file",
-        artic_file.path().to_str().unwrap(),
-        "--base",
-        "no-such-ref-at-all",
-    ]));
-    assert!(
-        stderr.contains("no-such-ref-at-all") && stderr.contains("does not resolve"),
-        "expected an unresolvable --base error naming the ref, got: {stderr}"
-    );
-
-    let list_out = run_ok(legion_cmd(data_dir.path()).args([
-        "quality-gate",
-        "list",
-        "--skill",
-        "legion-simplify",
-        "--json",
-    ]));
-    let rows: serde_json::Value = serde_json::from_str(&list_out).expect("expected JSON");
-    assert_eq!(
-        rows.as_array().unwrap().len(),
-        0,
-        "expected zero gate rows after an unresolvable --base, got: {list_out}"
-    );
-}
-
-/// A pure (R100, zero-delta) rename is auto-cleared from the coverage set: an
-/// articulation with no entry for the renamed file still passes, and the
-/// rename pair is recorded in the gate's `details` JSON for audit.
-#[cfg(unix)]
-#[test]
-fn quality_gate_check_pure_rename_auto_cleared_and_recorded() {
-    let _config_guard = RealRepoConfigGuard::new();
-    let repo = gate_repo_dir();
-    let rp = repo.path();
-
-    run_git_fixture(rp, &["init", "-b", "main"]);
-    std::fs::write(
-        rp.join("mod.rs"),
-        "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\n",
-    )
-    .unwrap();
-    run_git_fixture(rp, &["add", "mod.rs"]);
-    run_git_fixture(rp, &["commit", "-m", "seed"]);
-
-    run_git_fixture(rp, &["checkout", "-b", "feat/pure-rename"]);
-    run_git_fixture(rp, &["mv", "mod.rs", "renamed.rs"]);
-    run_git_fixture(rp, &["commit", "-m", "pure rename, no content change"]);
-
-    let data_dir = tempfile::tempdir().unwrap();
-    // No entries at all -- a zero-delta rename requires none.
-    let artic_file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(artic_file.path(), "# No entries needed\n").unwrap();
-
-    let stdout = run_ok(legion_cmd(data_dir.path()).current_dir(rp).args([
-        "quality-gate",
-        "check",
-        "--skill",
-        "legion-simplify",
-        "--result",
-        "clean",
-        "--articulation-file",
-        artic_file.path().to_str().unwrap(),
-    ]));
-    assert!(
-        stdout.contains("accepted") && stdout.contains("1 rename(s) auto-cleared"),
-        "expected acceptance noting one auto-cleared rename, got: {stdout}"
-    );
-
-    let list_out = run_ok(legion_cmd(data_dir.path()).args([
-        "quality-gate",
-        "list",
-        "--skill",
-        "legion-simplify",
-        "--json",
-    ]));
-    let rows: serde_json::Value = serde_json::from_str(&list_out).expect("expected JSON");
-    let arr = rows.as_array().expect("expected array");
-    assert_eq!(
-        arr.len(),
-        1,
-        "expected exactly one gate row, got: {list_out}"
-    );
-    let details: serde_json::Value =
-        serde_json::from_str(arr[0]["details"].as_str().expect("details string"))
-            .expect("details JSON");
-    assert_eq!(details["cleared_renames_count"].as_u64(), Some(1));
-    let cleared = details["cleared_renames"]
-        .as_array()
-        .expect("cleared_renames array");
-    assert_eq!(cleared.len(), 1);
-    assert_eq!(cleared[0]["old"].as_str(), Some("mod.rs"));
-    assert_eq!(cleared[0]["new"].as_str(), Some("renamed.rs"));
-}
-
-/// The R100 auto-clear must not depend on the repo's ambient `diff.renames`
-/// config: with `diff.renames=false` set LOCALLY on the fixture repo (a
-/// config a contributor or CI image could plausibly carry), a pure rename is
-/// still detected and cleared because `--name-status -M50%` is pinned
-/// explicitly on the command line (#779 Build Notes: "do not inherit
-/// ambient diff.renames config"). Without the explicit pin, this same rename
-/// would surface as an untracked `D`/`A` pair and never clear.
-#[cfg(unix)]
-#[test]
-fn quality_gate_check_pure_rename_cleared_despite_diff_renames_false_config() {
-    let _config_guard = RealRepoConfigGuard::new();
-    let repo = gate_repo_dir();
-    let rp = repo.path();
-
-    run_git_fixture(rp, &["init", "-b", "main"]);
-    std::fs::write(
-        rp.join("mod.rs"),
-        "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\n",
-    )
-    .unwrap();
-    run_git_fixture(rp, &["add", "mod.rs"]);
-    run_git_fixture(rp, &["commit", "-m", "seed"]);
-
-    // Local config override -- writes to this fixture repo's own
-    // .git/config only (GIT_DIR is scoped to `rp` by fixture_git_command).
-    run_git_fixture(rp, &["config", "diff.renames", "false"]);
-
-    run_git_fixture(rp, &["checkout", "-b", "feat/pure-rename-vs-config"]);
-    run_git_fixture(rp, &["mv", "mod.rs", "renamed.rs"]);
-    run_git_fixture(
-        rp,
-        &["commit", "-m", "pure rename under diff.renames=false"],
-    );
-
-    let data_dir = tempfile::tempdir().unwrap();
-    let artic_file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(artic_file.path(), "# No entries needed\n").unwrap();
-
-    let stdout = run_ok(legion_cmd(data_dir.path()).current_dir(rp).args([
-        "quality-gate",
-        "check",
-        "--skill",
-        "legion-simplify",
-        "--result",
-        "clean",
-        "--articulation-file",
-        artic_file.path().to_str().unwrap(),
-    ]));
-    assert!(
-        stdout.contains("accepted") && stdout.contains("1 rename(s) auto-cleared"),
-        "expected the rename to still auto-clear despite diff.renames=false, got: {stdout}"
-    );
-}
-
-/// A rename with a content delta (R<100) is NOT cleared: the new path still
-/// requires an articulation entry, but the old path (which no longer exists
-/// in the tree) does not.
-#[cfg(unix)]
-#[test]
-fn quality_gate_check_rename_with_delta_requires_new_path_not_old_path() {
-    let _config_guard = RealRepoConfigGuard::new();
-    let repo = gate_repo_dir();
-    let rp = repo.path();
-
-    run_git_fixture(rp, &["init", "-b", "main"]);
-    std::fs::write(
-        rp.join("mod.rs"),
-        "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\n",
-    )
-    .unwrap();
-    run_git_fixture(rp, &["add", "mod.rs"]);
-    run_git_fixture(rp, &["commit", "-m", "seed"]);
-
-    run_git_fixture(rp, &["checkout", "-b", "feat/rename-with-delta"]);
-    run_git_fixture(rp, &["mv", "mod.rs", "renamed.rs"]);
-    std::fs::write(
-        rp.join("renamed.rs"),
-        "line1\nCHANGED\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\nnewline\n",
-    )
-    .unwrap();
-    run_git_fixture(rp, &["add", "renamed.rs"]);
-    run_git_fixture(rp, &["commit", "-m", "rename with content delta"]);
-
-    let data_dir = tempfile::tempdir().unwrap();
-
-    // First: an empty articulation refuses, naming renamed.rs (not mod.rs).
-    let empty_artic = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(empty_artic.path(), "# No entries\n").unwrap();
-    let (_stdout, stderr) = run_fail(legion_cmd(data_dir.path()).current_dir(rp).args([
-        "quality-gate",
-        "check",
-        "--skill",
-        "legion-simplify",
-        "--result",
-        "clean",
-        "--articulation-file",
-        empty_artic.path().to_str().unwrap(),
-    ]));
-    assert!(
-        stderr.contains("renamed.rs"),
-        "expected missing-coverage naming renamed.rs, got: {stderr}"
-    );
-    assert!(
-        !stderr.contains("mod.rs"),
-        "the old path must not be required once the rename is detected, got: {stderr}"
-    );
-
-    // Then: an articulation covering only the new path passes.
-    let good_artic = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(good_artic.path(), good_articulation_for("renamed.rs")).unwrap();
-    let stdout = run_ok(legion_cmd(data_dir.path()).current_dir(rp).args([
-        "quality-gate",
-        "check",
-        "--skill",
-        "legion-simplify",
-        "--result",
-        "clean",
-        "--articulation-file",
-        good_artic.path().to_str().unwrap(),
-    ]));
-    assert!(
-        stdout.contains("accepted") && stdout.contains("0 rename(s) auto-cleared"),
-        "expected acceptance with zero auto-cleared renames (delta rename stays in scope), \
-         got: {stdout}"
-    );
+    assert_eq!(arr[0]["skill"].as_str().unwrap(), "legion-pr-write");
 }
 
 // -- verify --issue: the card-free verify path (#913) ----------------------
@@ -4067,6 +3512,59 @@ fn verify_issue_requires_amendment_done_when_criteria() {
     );
 }
 
+/// #1516: a pass with whitespace-only evidence refuses the run, naming the
+/// criterion, and records nothing; a bare test name as evidence records.
+#[cfg(unix)]
+#[test]
+fn verify_issue_refuses_pass_with_empty_evidence() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let plugin_root = tempfile::tempdir().unwrap();
+    setup_pr_read_stub(data_dir.path(), plugin_root.path(), AMENDED_ISSUE_STUB);
+    let verify_args = |path: &std::path::Path| {
+        let mut cmd = pr_read_cmd(data_dir.path(), plugin_root.path());
+        cmd.args([
+            "verify",
+            "--repo",
+            "stub",
+            "--issue",
+            "7",
+            "--verdicts-file",
+        ])
+        .arg(path);
+        cmd
+    };
+    let with_evidence = |evidence: &str| {
+        let mut v: Vec<serde_json::Value> = serde_json::from_str(&amended_verdicts(6)).unwrap();
+        for entry in &mut v {
+            entry["evidence"] = serde_json::json!("tests::slug_view");
+        }
+        v[1]["evidence"] = serde_json::json!(evidence);
+        serde_json::Value::Array(v).to_string()
+    };
+
+    let verdicts = data_dir.path().join("verdicts.json");
+    std::fs::write(&verdicts, with_evidence(" \t")).unwrap();
+    let (_stdout, stderr) = run_fail(&mut verify_args(&verdicts));
+    assert!(
+        stderr.contains("carry empty evidence")
+            && stderr.contains("A test shows an unknown slug exits non-zero"),
+        "expected an empty-evidence refusal naming the criterion, got: {stderr}"
+    );
+    let list = run_ok(legion_cmd(data_dir.path()).args(["quality-gate", "list", "--json"]));
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&list).unwrap();
+    assert!(
+        rows.is_empty(),
+        "a refused verify must record nothing, got: {rows:?}"
+    );
+
+    std::fs::write(&verdicts, with_evidence("tests::slug_view")).unwrap();
+    let stdout = run_ok(&mut verify_args(&verdicts));
+    assert!(stdout.contains("verify PASS"), "got: {stdout}");
+    let list = run_ok(legion_cmd(data_dir.path()).args(["quality-gate", "list", "--json"]));
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&list).unwrap();
+    assert_eq!(rows.len(), 1, "a bare test name must record, got: {rows:?}");
+}
+
 // -- #933: issues trace to their requirement --------------------------------
 
 /// A `view-issue` stub whose body carries a `## Traces to` bullet naming
@@ -4153,6 +3651,41 @@ fn verify_issue_traced_requirement_resolves_spec_criteria_and_proceeds() {
     );
 
     let verdicts = data_dir.path().join("verdicts.json");
+
+    // #1516: a pass with no artifacts is empty evidence -- refused, nothing
+    // recorded.
+    std::fs::write(
+        &verdicts,
+        serde_json::json!([{
+            "spec_doc_id": "FR-TRACE-ISSUE-1",
+            "spec_revision": 1,
+            "criterion_id": criterion_id,
+            "verdict": "pass",
+            "artifacts": []
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    let (_stdout, stderr) = run_fail(pr_read_cmd(data_dir.path(), plugin_root.path()).args([
+        "verify",
+        "--repo",
+        "stub",
+        "--issue",
+        "9",
+        "--verdicts-file",
+        verdicts.to_str().unwrap(),
+    ]));
+    assert!(
+        stderr.contains("carry empty evidence") && stderr.contains("ships the retry path"),
+        "expected an empty-artifacts refusal naming the criterion, got: {stderr}"
+    );
+    let list = run_ok(legion_cmd(data_dir.path()).args(["quality-gate", "list", "--json"]));
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&list).unwrap();
+    assert!(
+        rows.is_empty(),
+        "a refused verify must record nothing, got: {rows:?}"
+    );
+
     std::fs::write(
         &verdicts,
         serde_json::json!([{
@@ -4542,18 +4075,16 @@ fn issue_close_refused_when_verify_verdict_is_not_clean() {
     // No --findings-count here: this test only cares that a non-clean
     // verdict blocks the close, and #1008's contradiction guard now refuses
     // a positive count recorded via the CLI with no matching --details-json.
-    run_ok(
-        legion_cmd(data_dir.path())
-            .current_dir(gate_repo.path())
-            .args([
-                "quality-gate",
-                "record",
-                "--skill",
-                "legion-verify:issue-owner/stub#42",
-                "--result",
-                "issues",
-            ]),
-    );
+    run_ok(legion_cmd_in(data_dir.path(), gate_repo.path()).args([
+        "quality-gate",
+        "record",
+        "--skill",
+        "legion-verify:issue-owner/stub#42",
+        "--result",
+        "issues",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
+    ]));
 
     let (_stdout, stderr) = run_fail(
         pr_read_cmd(data_dir.path(), plugin_root.path())
@@ -4582,18 +4113,16 @@ fn issue_close_allowed_when_verify_verdict_is_clean() {
         &close_stub_plugin_with_criteria(),
     );
 
-    run_ok(
-        legion_cmd(data_dir.path())
-            .current_dir(gate_repo.path())
-            .args([
-                "quality-gate",
-                "record",
-                "--skill",
-                "legion-verify:issue-owner/stub#42",
-                "--result",
-                "clean",
-            ]),
-    );
+    run_ok(legion_cmd_in(data_dir.path(), gate_repo.path()).args([
+        "quality-gate",
+        "record",
+        "--skill",
+        "legion-verify:issue-owner/stub#42",
+        "--result",
+        "clean",
+        "--details-json",
+        r#"{"notes":"fixture"}"#,
+    ]));
 
     let stdout = run_ok(
         pr_read_cmd(data_dir.path(), plugin_root.path())

@@ -1,5 +1,484 @@
 # Legion Changelog
 
+## 0.44.14
+
+The revised-rules release. A repo that revised a workflow rule with `--follows` lost it
+from its operating contract: `legion whatami`, and the boot banner built from it, showed
+only the first entry of each chain, so the revision was stored but never read. `whatami`
+now shows the newest entry of each chain in place of the one it revises, so a repo can
+keep the history of a rule and have its current wording in the banner. Separately,
+platform's cold re-run of 0.44.13's spec-writer found two rules still producing too many
+scenarios, and both are tightened.
+
+Patch release: a fix to what one command reads and to one agent definition, within existing
+surfaces. No new command or flag, no wire-format change and no schema migration.
+
+### Fixed
+
+- **`whatami` shows the newest entry of each `--follows` chain** (PR #1545, #1544).
+  `legion reflect --domain workflow --follows <old>` stores the new reflection as a chain
+  child of `<old>`, and `whatami` read chain roots only (`get_domain_roots`), so the
+  revision never reached the contract or the session-start banner, which calls `legion
+  whatami`. A repo could keep provenance or have the rule in its banner, not both; rafters
+  hit this while rewriting its contract. The new `Database::get_domain_heads` in
+  `src/db/reflections.rs` takes each live root and walks every entry that follows it,
+  directly or through other entries, and returns the newest one in the root's place; a
+  root nothing follows is its own head. An entry in another domain, or one deleted or
+  archived, stops the walk: neither it nor anything that follows it can become the head. A
+  checkpoint that follows a rule, or a revision that was later forgotten, therefore leaves
+  the rule as it was. `whatami` now uses it; `whoami`
+  still reads identity roots through `get_identity_roots`, and `--limit` still counts
+  chains, so each chain shows once. An integration test stores a rule, revises it with
+  `--follows`, and checks that `whatami` shows the revision and its id, and neither the old
+  text nor the old id.
+- **A proven method is a case inside its behaviour, and one function call is not a user
+  behaviour** (PR #1539, #1538). Platform re-ran 0.44.13's spec-writer cold on the toy's
+  inputs and found two rules still producing too many scenarios. First,
+  `plugin/agents/spec-writer.md` said a method a toy proved "is carried by its own
+  criterion", which pulled against "a small check of one rule is never its own scenario":
+  FR-MAIL-049 gave register-at-login its own scenario beside the revoke scenario that
+  already covered it, four scenarios where one revoke run against the unselected,
+  hibernating and other-password sessions does. A proven method is now still a criterion
+  in `verification.criteria`, but it is a case inside the scenario of the behaviour it
+  serves, never a scenario of its own. Second, nothing said that one call to a function is
+  not a thing a user does: FR-MAIL-004 got four scenarios, each one `readMessage` call. The
+  behaviours paragraph now says one call to a function or library is logic, and the user
+  meets it through the surface that consumes it, whose scenario carries it. With both
+  changes the toy writer landed FR-MAIL-049 at one or two scenarios and FR-MAIL-004 at
+  none.
+
+## 0.44.13
+
+The behaviours-only release. 0.44.12 taught the spec-writer to fold related outcomes into
+one behaviour per public surface, but the spec still asked its writer for checks that can
+only be written once the code exists, and said nothing about its scenarios being open to
+challenge. This release writes down the team's rule (RFC `01a1d346`): logic gets a unit
+test, written by the builder beside the code; each thing a user does gets one complete
+scenario; nothing else. The spec-writer now names behaviours only, a scenario in a spec is a
+first draft the repo agent and the builder challenge before agreeing, the issue-writer
+carries the scenarios as the build's guardrail and lists no unit tests, and review checks
+that the builder's unit tests cover the logic it wrote. Separately, the settled-outcome
+rule from 0.44.12 gets the worked example it needed to fire.
+
+Patch release: fixes to three agent definitions within the existing plugin. No code change,
+no wire-format change and no schema migration.
+
+### Fixed
+
+- **The spec names behaviours only, and a scenario is a first draft** (PR #1534, #1527).
+  `plugin/agents/spec-writer.md` now says each thing a user does is one scenario, the
+  complete behaviour start to finish, and a small check of one rule is never its own
+  scenario. Unit tests are the builder's, written beside the code, and the spec names none,
+  because a unit test depends on how the code is built, which no one knows before the code
+  exists. A scenario in the spec is a first draft: the repo agent and the builder challenge
+  it before agreeing (is it one whole behaviour; does it say what should happen rather than
+  copy what the code does today; can it run against the real thing; does it trace to the
+  intent), and a wrong one goes back to the spec writer as a defect, fixed in the spec,
+  never quietly edited to pass. The `event` evidence kind is now a human's judgment only,
+  such as the operator accepting prose on reading. A toy's case re-run against the built
+  software, an NFR measurement, and a live check with no fixture are all scenarios now, run
+  against the real thing. A number from such a run is a note in the PR, not a criterion. An
+  earlier cut of this PR added a `unit` evidence kind with `legion verify`, `legion pr
+  write-check` and requirement-schema changes; it was reverted before merge and none of it
+  ships.
+- **The issue carries the scenarios as the guardrail and names no unit tests** (PR #1534,
+  #1527). In the scenarios shape, `plugin/agents/issue-writer.md` now copies the Gherkin of
+  each scenario criterion under Placement, a second named exception to "never copy the
+  requirement's text" beside the Proven design lines. The feature files are still
+  generated into the `tests/` folder the toolchain defaults to and are never hand-edited.
+  The issue lists no unit tests. A proven-design line now reads as a scenario that re-runs
+  the toy's case against the build and passes, with its number as a PR note, where it used
+  to be a measurement recorded by the builder. Rule 2 ("Tests are part of the spec") now
+  says acceptance criteria name observables rather than assertions, and name no unit tests.
+- **Review checks the builder's unit tests cover the logic it wrote** (PR #1534, #1527).
+  `plugin/agents/legion-review.md` adds a fifth scenarios rule: each piece of logic the diff
+  adds has a unit test beside the code. Logic with no unit test, or a unit test that cannot
+  fail or misses a rule the logic holds, is MED, and asking for one is not invented work.
+  "Three questions, one round" is now "Four questions, one round", with unit-test coverage
+  as the new question. The general list of findings gains "logic the diff adds with no unit
+  test beside it". The proven-design check now passes when the scenario that re-runs the
+  toy's case passes at the PR head, and treats the number as a note rather than a gate.
+- **The settled-outcome rule gets its worked example** (PR #1533, #1532). Platform re-ran
+  0.44.12's spec-writer cold on the toy's inputs, and the rule "an outcome that only one
+  answer keeps every SHALL true is settled, and a scenario checks it" did not fire:
+  FR-MAIL-049 c2 (registration at login fails) came back as a gap. The research had seen
+  the same miss in its round 5, and round 6 fixed it only with the rule and its example. The
+  sentence in `plugin/agents/spec-writer.md` now carries that example: a session that fails
+  to register must not be logged in, because a logged-in session that cannot be revoked
+  breaks "every session is told and closed".
+
+## 0.44.12
+
+The behaviour-scenarios release. On 0.44.11 the spec-writer told writers to give each
+check its own scenario ("four failure cases are four criteria and four scenarios"). On
+mail that produced 441 scenarios for 48 requirements, 2,888 lines of generated features
+and about 15,400 lines of step files, most of it logic written as behaviour. Where the
+shaper's RESEARCH documents left something unstated, the writer either guessed (FR-MAIL-050's
+slot on a throwing login) or dropped a defect a toy had seen (FR-MAIL-034 held over 100
+messages). The spec-writer now folds related outcomes into one behaviour scenario per
+public surface and follows six stated rules about what the scenarios must catch. The
+shaper now records what those rules read. Both changes come from platform's research
+`01a1d1e9-dac6`, where the same approach took 73 criteria on four mail requirements down
+to 26 checks without losing anything a SHALL or a proven method needs.
+
+Patch release: fixes to two agent definitions within the existing plugin. No code change,
+no wire-format change and no schema migration.
+
+### Fixed
+
+- **The spec-writer folds related outcomes into behaviour scenarios and states six rules**
+  (PR #1530, #1526). The scenarios paragraph of `plugin/agents/spec-writer.md` no longer
+  says "one check per scenario". It now says a scenario is one whole behaviour through one
+  public surface, which may take several steps and fold related outcomes into its Then, so
+  related failure cases join the behaviour they belong to. A new paragraph states six
+  rules, one sentence each. A SHALL's failure ways include its dependencies failing,
+  throwing or hanging. An outcome that only one answer keeps every SHALL true is settled,
+  and a scenario checks it. An outcome that several answers satisfy is a gap for the spec
+  author: the writer reports it as a finding and writes no scenario asserting either
+  answer. A failure someone saw happen keeps its check. A gap is reported only when its
+  answer would change what gets built, and two SHALLs that pull opposite ways on one failure
+  are named as a conflict. The writer reads every decision record a requirement traces to,
+  and the list of allowed reads now names those records. The PR re-ran the research's
+  final prompt with the new text on FR-MAIL-049, 004, 050 and 034 and got 25 checks
+  against the research's 26, within its run-to-run variance of about 3. The reviewer
+  checklist and `verification.scenarios[]` still pair one scenario with one criterion, so
+  folded outcomes are written as one criterion.
+- **The shaper records what the spec-writer's rules read** (PR #1529, #1528).
+  `plugin/agents/shaper.md` now says its RESEARCH documents also state four things. Each
+  failure a toy saw happen, marked as seen, with the rule that prevents it. Each failure way
+  it finds, with the outcome decided or marked undecided. The public surface that owns each
+  behaviour. Every decision record the form rests on. The stated reason is that the
+  spec-writer guesses or drops what the shaper saw wherever these documents are silent.
+
+## 0.44.11
+
+The visible-revision release. On 0.44.10 `legion document revise` bumped a document's
+revision counter and printed it, but neither `legion document view` nor `legion document
+list` showed it, in text or with `--json`. `legion verify` needs a requirement's revision
+as `spec_revision`, so verifiers learned it by making a run that was refused, and each of
+those runs left a throwaway gate row. View now prints the revision, and the `--json` output
+of view and list carries it.
+
+Patch release: a fix within the existing document surface. The output gains one additive
+field, and the `revision` column it reads already existed, so there is no schema migration.
+
+### Fixed
+
+- **`legion document view` and `list` show the revision** (PR #1524, #1523). `Document` in
+  `src/documents.rs` now has a `revision` field, the counter `revise_document` bumps,
+  starting at 1 on insert. `get_document`, `list_documents` and
+  `get_all_documents_for_reindex` select the `revision` column and pass it to
+  `map_document_row`. `legion document view <id>` prints a `revision:` line after
+  `updated:`. `view --json` and `list --json` include `revision` on every document, so a
+  verifier can read `spec_revision` straight from the document without a refused run. The
+  field is `#[serde(default)]`, so serialized documents that lack it still deserialize.
+
+## 0.44.10
+
+The finished-means-measured release. On 0.44.9 the rusty and typey builders counted their
+work finished once the gates were green, and their instructions framed a long local run as
+a cost, so a builder whose issue had a criterion measured on real data started that run in
+the background and reported before it ended. The PR arrived without its numbers and needed
+a resume round. Builders also wrote run output to the session scratchpad they shared, and
+one build overwrote another issue's verify evidence. Both builders now count work finished
+only when every acceptance criterion has its evidence, wait for their own real-data runs,
+and keep a run's output in the checkout they were given.
+
+Patch release: a fix to two agent definitions within the existing plugin, no code change,
+no wire-format change and no schema migration.
+
+### Fixed
+
+- **rusty and typey are finished when every criterion has its evidence** (PR #1520, #1519).
+  Step 4 of `plugin/agents/rusty.md` and `plugin/agents/typey.md` no longer defines finished
+  as the gates green. It is now every acceptance criterion with its evidence: the gates (the
+  three cargo gates for rusty, the `typecheck`, `test` and `lint` scripts for typey), and the
+  numbers for any criterion measured on real data, from a run the builder waited for. rusty's
+  line that a full local run "repeats" CI "while your context stays open" is gone; both
+  definitions now say CI does not run a real-data criterion, so that run is the builder's,
+  however long it takes. Everything a run writes (logs, databases, measured output) goes in
+  the builder's own checkout rather than a shared scratchpad, and the step 5 report lists
+  each criterion's evidence instead of the gates. The sentences were rewritten in place; no
+  new section was added and no other agent definition changed.
+
+## 0.44.9
+
+The judgment-in-the-agents release. On 0.44.8 a PR could not open until a separate
+simplify pass had recorded a clean gate, `legion verify` demoted a Pass to Uncertain when
+its evidence lacked certain words, and review and verify were pinned to Sonnet while the
+builders ran on the session's model. Simplify is gone: `legion pr create` needs only the
+pr-write gate, and review now reports the structural problems simplify used to look for.
+Verify records each verdict as the agent gave it. Review and verify run on the session's
+model, and the rusty and typey builders read their past size predictions before making a
+new one.
+
+Patch release: fixes and one additive check within the existing pr, verify and plugin
+pipeline. One subcommand is removed, `legion quality-gate check`, which existed only to
+validate simplify articulations. No wire-format change and no schema migration; the
+`quality_gates` table is unchanged and `SCHEMA_VERSION` stays 3.
+
+### New
+
+- **Review checks the diff for structure** (PR #1511, #1502). `plugin/agents/legion-review.md`
+  and the `legion-review` skill add a Structure dimension (MED): duplicate logic,
+  unnecessary abstraction, stringly-typed state and other structural problems in code the
+  diff adds, each reported as a finding with its file and what is wrong. A structural
+  problem counts as a finding both with Gherkin scenarios, where it joins the "real
+  defects" question, and without them, alongside unmet criteria and broken repo rules.
+  This takes over the work the removed simplify pass did.
+
+### Fixed
+
+- **`legion pr create` no longer requires a simplify gate** (PR #1510, #1501). The command
+  now checks only that a clean `legion-pr-write` gate is recorded on HEAD; `--skip-gates`
+  skips that one gate and audits the skip as before. Skills, agents, `/legion-release`,
+  `scripts/release.sh` and the site docs no longer tell anyone to run simplify, and the
+  architecture docs describe three pipeline skills: pr-write, review, verify.
+- **Verify records verdicts as given** (PR #1512, #1507). `decide` and `decide_spec_multi`
+  in `src/verify.rs` no longer run `is_vacuous_evidence`, which demoted a Pass to
+  Uncertain when its evidence restated the criterion, carried none of a fixed list of
+  marker words, or, for a no-warnings build criterion, cited anything but a CI run. Any
+  Fail blocks, any Uncertain needs a human, and all Pass records a clean gate, whatever
+  the evidence says. The legion-verify agent and skill now state the job directly: read
+  the issue and the spec, learn what was supposed to be built, score the result against
+  the scenarios and the intent, and signal drift.
+- **No gate records on empty evidence** (PR #1517, #1516). `legion verify` exits with an error,
+  and records nothing, when a criterion's verdict is pass and its evidence is empty or only
+  whitespace, naming the criterion. `legion quality-gate record` exits with an error, and
+  records nothing, when its `--details-json` is missing, blank or empty, or carries blank
+  evidence or notes. A record with any non-empty evidence records as before; nothing judges
+  its wording.
+- **Review and verify run on the session's model** (PR #1513, #1508). The `model: sonnet`
+  line is removed from `plugin/agents/legion-review.md` and
+  `plugin/agents/legion-verify.md`, so the stages that judge the work run on the same
+  model as the builders that do it.
+- **rusty and typey read the uncertainty record before predicting** (PR #1514, #1509). In
+  step 3 of `plugin/agents/rusty.md` and `plugin/agents/typey.md`, each builder now runs
+  `legion uncertainty predictions --state witnessed` and `legion uncertainty calibration`
+  for its surface before emitting a size prediction, lets those outcomes set the
+  prediction and its confidence, and says in its summary what it read or that the record
+  was empty.
+
+### Removed
+
+- **The `legion-simplify` skill and `legion quality-gate check`** (PR #1510, #1501). With
+  structural review folded into legion-review, nothing needed simplify or the code that
+  served only it: the `quality-gate check` subcommand and its articulation validator
+  (`src/simplify_check.rs`), the changed-file resolver it used, the review-to-simplify
+  witness in `src/gate_trust.rs` with its witness-conflict telemetry record, and the
+  `simplify` entry in the commit audit's gate state. `legion quality-gate record` remains.
+
+## 0.44.8
+
+The worktree-sym release. On 0.44.7 `legion sym` and `legion index` always worked on the
+repo's registered checkout, so an agent in a git worktree searched the main checkout's
+code rather than its own branch's, and a harness Grep in a worktree went unanswered by
+legion-cmd. Builders all work in worktrees. Run inside a linked worktree of a registered
+repo, sym now answers from that worktree's own index, and reindexes it first when it is
+out of date. The main checkout's index is never written from a worktree.
+
+Patch release: one fix within the existing sym, index and legion-cmd surfaces. No new
+flag, no wire-format change and no schema migration; a worktree's index is stored in the
+existing tables under its canonical path, and `SCHEMA_VERSION` stays 3.
+
+### Fixed
+
+- **sym answers for the worktree it runs in** (PR #1504, #1503). A new `tree_of` in
+  `src/cli/index_cmd.rs` recognises a linked worktree of a registered repo: a checkout
+  that shares the repo's git common dir and is not itself a registered workdir, so a
+  nested submodule or another repo's worktree under a registered workdir does not count.
+  Inside one, `legion sym` and `sym etc` with no `--repo`, or with the tree's own repo,
+  read the tree's index, stored under the tree's canonical path as its key; an explicit
+  `--repo` naming another repo is left alone. Before answering, sym checks that the
+  index was built at the tree's HEAD and that every file still matches the paths, sizes
+  and mtimes the index walked, so an edit, a new file or a deletion all trigger a
+  reindex. `find-content` scans the tree's files directly and `extract` reads one file,
+  so neither waits on an index. `legion index`, including `--file` mode from the
+  reindex-on-edit hook, indexes the worktree under its own key in a worktree. Listings
+  over every repo (`list_scip_indexes_filtered`, `list_file_inventory` with no repo)
+  leave tree keys out, so a tree's index never answers for its registered checkout.
+  legion-cmd adds the tree to the workdirs it answers a harness Grep over, by the same
+  rule. The #1010 divergence warning, which only flagged that sym was answering for the
+  wrong checkout, is removed. Tests show a branch-only symbol found in the worktree and
+  absent from the main checkout, a changed file reindexed on the next sym call, and the
+  main checkout's index unchanged.
+
+## 0.44.7
+
+The one-line-guidance release. On 0.44.6 every prompt carried the six-line turn-kind
+prompt, and its first line, "name what kind of turn it was", read as an instruction about
+output. One agent printed a turn-kind footer on every reply while the others ignored it,
+and neither was the intent. Each prompt now carries a single line instead: "Nothing to act
+on here unless you learn something new. If you do, reflect it."
+
+Patch release: one fix within the existing prompt-time hook. No CLI change, no
+wire-format change and no schema migration; `SCHEMA_VERSION` stays 3.
+
+### Fixed
+
+- **The prompt-time guidance is one line** (PR #1498, #1497). `plugin/hooks/turn-kind.sh`
+  now emits exactly "Nothing to act on here unless you learn something new. If you do,
+  reflect it." as `UserPromptSubmit` `additionalContext` on every prompt, in place of the
+  turn-kind text from #1477 (design, delivery, can't tell, a peer's ask, and naming what
+  was assumed rather than found). No hook sends that text any more. `stop.sh` is
+  untouched: its two gates, delegated-work liveness and pending replies, block as before,
+  and a clean Stop still emits nothing. `plugin/hooks/test-turn-kind.sh` checks that each
+  prompt carries exactly the new line and scans every hook script, including `lib/`, for
+  the old turn-kind markers. The `hooks.json` description, `docs/site/plugin-guide.md` and
+  `docs/site/llms-full.txt` now describe the one line the hook sends.
+
+## 0.44.6
+
+The quieter-turn release. On 0.44.5 the turn-kind prompt ran as Stop `additionalContext`
+on every Stop. That continued every turn, so even a two-line reply was followed by the
+prompt's six lines and a second paragraph from the agent answering them, and the guidance
+arrived after the answer it was meant to shape. The prompt now arrives with each user
+prompt, and a Stop that trips no gate ends the turn with no output. The startup identity
+and operating-contract banners grow from 2 KB to 16 KB each, so entries render whole
+instead of being cut to their first sentence. Release preflight also works again when
+`TMPDIR` points somewhere other than the platform default.
+
+Patch release: three fixes within the existing hook, recall and release-script surfaces.
+No CLI change, no wire-format change and no schema migration; `SCHEMA_VERSION` stays 3.
+
+### Fixed
+
+- **The turn-kind prompt arrives with the prompt, not as a Stop continuation** (PR #1494,
+  #1491). The guidance from #1477 (design, delivery, can't tell, a peer's ask, and naming
+  what was assumed rather than found) moves out of `stop.sh` gate 3 into a new
+  `UserPromptSubmit` hook, `plugin/hooks/turn-kind.sh`. It emits the same text through
+  `additionalContext` on every prompt, before the agent answers, and always exits 0 so a
+  degraded legion never blocks a prompt. `stop.sh` now runs two gates, delegated-work
+  liveness and pending replies, and both block exactly as they did on 0.44.5. A Stop that
+  trips neither runs the session-end handoff and exits with no output, so the turn is not
+  continued. The `stop_hook_active` read that guarded the old prompt is removed, since
+  nothing on Stop continues the turn any more. `LEGION_SKIP_STOP_BLOCK=1` now skips both
+  gates. New tests show the prompt-time hook emitting the guidance and a clean Stop
+  emitting nothing.
+- **Startup banners are 16 KB and render entries whole when they fit** (PR #1493, #1492).
+  `WHOAMI_BYTE_CAP` and `WHATAMI_BYTE_CAP` in `src/recall.rs` rise from 2048 to 16384
+  bytes. The 2 KB cap made whatami cut most entries to their first sentence, and those
+  banners are what agents read at startup. `format_capped_banner` now checks first whether
+  every entry fits the cap whole, and if so renders each one whole. Before, the fair-share
+  split from #716 ran in all cases, so a long entry that came before shorter ones could be
+  truncated even when the whole banner fit. Fair-share truncation now runs only for a
+  banner that would overflow, and that banner still stays within its cap. The existing
+  banner tests are scaled to the new cap.
+- **Release preflight works wherever `TMPDIR` points** (PR #1490, #1489). On macOS a bare
+  `mktemp -d` ignores `TMPDIR`, but `pf_sandbox_rm` and the suite's perimeter check only
+  clean up under `${TMPDIR:-/tmp}`. With `TMPDIR` set elsewhere, the guard refused to
+  remove the preflight's own sandboxes and preflight failed. Every `mktemp -d` in
+  `scripts/preflight.sh`, `scripts/release.sh` and their tests now passes an explicit
+  `${TMPDIR:-/tmp}/tmp.XXXXXXXXXX` template, so temp directories are made under the root
+  the guard checks whether `TMPDIR` is unset, set to the default, or set to another
+  writable folder.
+
+## 0.44.5
+
+The registered-repo release. Legion used to take a repo's name from the working
+directory's basename, so a checkout under a different folder name, a linked worktree, or a
+subdirectory could file memory, signals and gate records under a repo that does not exist.
+A repo is now identified only by its `watch.toml` entry. A required `--repo` that is left
+out defaults to the registered repo of the working directory, and outside one the command
+stops and says how to register. The same release changes what an agent hears from its
+hooks. Each turn now ends with a prompt that asks the agent to name the turn as design or
+delivery, which replaces the once-per-session reflect nudge and the autonomy banner. The
+inbox is checked at every tool call instead of every 10 seconds. Four fixes ship
+alongside: no-warnings verification, legion-cmd refusals, hook-test deadlines and the
+issue-writer template lookup.
+
+Patch release: additive behavior within the existing CLI and hook surfaces (one new
+`legion repo resolve` subcommand, and `--repo` defaulting where it was required), no
+wire-format change and no schema migration; `SCHEMA_VERSION` stays 3.
+
+### New
+
+- **Repo identity comes from `watch.toml`, never from the working directory** (PR #1486,
+  #1479). One resolver, `registered_repo_for` in `src/watch/config.rs`, maps a directory
+  to the registered repo whose workdir contains it. A linked worktree maps through its main
+  checkout. When workdirs nest, the deepest one wins, and no name is ever derived from a
+  basename. When clap reports a required `--repo` missing, the CLI retries with
+  `--repo <registered>` inserted after the subcommand path. That covers every way clap
+  makes `--repo` required, including bullpen's `required_unless_present_any`. Outside a
+  registered checkout, the command stops and says to pass `--repo` or run
+  `legion watch add`. The lookup runs only on that missing-argument path, so no other
+  invocation reads `watch.toml`. `legion signal` now requires `--repo` under the same
+  rule, so a signal is never silently recorded with no repo. Every `--repo` accepts the
+  short name or `owner/repo`, matched through the `watch.toml` `github` field. Gate
+  records (`current_repo_name`) and the legion-cmd hook's `repo_for` call the same
+  resolver. The new `legion repo resolve --cwd <path> [--pid <pid>]` prints the repo a
+  hook files under: the registered repo, else the repo whose session lock that pid holds,
+  else `unregistered`. `prelude.sh` calls it instead of guessing, and `session-lock.sh` no
+  longer locks `unregistered`. The git audit agent and the legion-cmd incident record use
+  `unregistered` where they used to write "unknown" or an empty repo. The plugin can
+  update before the binary does, so when `legion repo resolve` is missing or no binary is
+  found, `prelude.sh` falls back to the pre-0.44.5 derivation rather than leaving `REPO`
+  empty and silencing every hook.
+
+### Fixed
+
+- **A no-warnings build criterion needs a green warnings-as-errors CI run on the head**
+  (PR #1484, #1481). `is_vacuous_evidence` in `src/verify.rs` left real CI evidence for
+  "builds with no warnings" uncertain, and rannoch #206 and #213 both stalled on it. A
+  criterion that mentions no warnings and a build or compile now passes only when
+  `proves_no_warnings_by_ci` finds four things in the evidence: a CI run, a commit hash for
+  the head (7 to 40 hex characters with at least one letter, so a numeric run id does not
+  count), a warnings-as-errors marker (`-D warnings`, `deny(warnings)`), and success. Any
+  other evidence leaves the criterion uncertain. A behavioural criterion such as "emits no
+  warning when X" is not a build criterion, so it still goes through the generic evidence
+  check.
+- **legion-cmd refusals go to the incident log, not the bullpen** (PR #1483, #1482). A
+  no-go hit was already recorded in `cmd-incidents.jsonl` with its entry, agent, repo,
+  session and command. On the first hit, an operator notice also posted it to the bullpen,
+  which put a refusal in front of the whole team. That notice is removed along with its
+  plumbing: the notify seam on `record_no_go`, `confirm` and `CmdStore`, the notice
+  composer, and the `notice_error` field on the incident record. Old rows that carry the
+  field still parse, because serde ignores it. The real-binary test now asserts the
+  record's fields and an empty bullpen after a refusal.
+- **Hook tests decide under a test deadline, not the 7 s production one** (PR #1471,
+  #1470). `route_call`, `respond_with` and `check_with` now take the decision deadline as
+  a parameter. Production passes `ROUTE_DEADLINE`, still 7000 ms. The wiring and
+  rule-decision tests pass `TEST_DEADLINE` (120 s), so on a loaded Windows runner a
+  rule's deny no longer turns into a deadline deny. A new test checks the production
+  deadline: a lookup that sleeps past `ROUTE_DEADLINE` gets the 7000 ms deadline deny.
+- **issue-writer finds the org template and follows its current shape** (PR #1469,
+  #1430). The agent looks for the implementation-task template in the target repo's
+  `.github/ISSUE_TEMPLATE/` first, then in the org's `.github` repo, both through
+  `gh api`. It stops with UNCLEAR, naming both places, only when neither has a template.
+  Section rules now refer to the template read at invocation, which drops the hard-coded
+  Interface, Behavior, Done When, Dev Workflow and Context sections. Recorded choices are
+  written as `<what> (chosen <date>): because <why>` in the template's choices section.
+  When the template has no choices section, they are left out. An open choice returns a
+  QUESTIONS block instead of a body.
+
+### Changed
+
+- **The stop hook asks what kind of turn it was, on every turn** (PR #1485, #1477). Gate 3
+  of `stop.sh` used to be a reflect prompt that fired once per session, only after file
+  work (the `mark-work.sh` marker), with the autonomy-budget banner attached. It now
+  injects a turn-kind prompt through `additionalContext` on every Stop. The prompt asks
+  the agent to name the turn: design (end with what was learned, what is still unknown,
+  and the next question), delivery (finish, or name the blocker), can't tell (treat it as
+  design and ask), or a peer's ask (a reply is owed, not a build). It also asks the agent
+  to name anything it acted on that it assumed rather than found. `stop_hook_active` is
+  the only guard. A design turn is often pure conversation, which is why the prompt no
+  longer waits for tool use. The autonomy-budget section is also gone from session start
+  and post-compact. `legion autonomy` and its data are unchanged. The inbox now shows a
+  shorter **Team mail** norm after posts, and a directed signal that arrives mid-turn
+  carries only the **Needs your reply** text, with no wake preamble or footer.
+- **An awake agent's inbox is checked at every tool call** (PR #1485, #1478).
+  PostToolUse already ran `inbox.sh` on every tool call, but a 10 s per-session debounce
+  meant most of those calls skipped the inbox read. The debounce and its sentinel are
+  removed, so a new post or signal is injected at the first hook point after it arrives.
+  The inbox cursor still claims each message, so each one is injected once.
+
+### Removed
+
+- **`mark-work.sh` and the reflect/work marker files** (PR #1485, #1477). They existed
+  only to gate the old reflect prompt. `session-start.sh` no longer cleans them up.
+- **`LEGION_INBOX_DEBOUNCE_SECONDS` and `LEGION_DELIVERY_DRAIN_DEBOUNCE_SECONDS`** (PR
+  #1485, #1478). The inbox debounce they tuned is gone, so setting them now does nothing.
+
 ## 0.44.4
 
 The localhost-daemon release. `legion daemon` bound its HTTP channel server to

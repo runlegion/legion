@@ -1,5 +1,5 @@
 {
-  "description": "Legion hooks: recall on start, reflect on stop, checkpoint on compact and on subagent stop, bullpen awareness on tool use",
+  "description": "Legion hooks: recall on start, one line of guidance on each prompt, checkpoint on compact and on subagent stop, bullpen awareness on tool use",
   "hooks": {
     "SessionStart": [
       {
@@ -110,6 +110,11 @@
           },
           {
             "type": "command",
+            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/turn-kind.sh",
+            "timeout": 5
+          },
+          {
+            "type": "command",
             "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/inbox.sh",
             "timeout": 8
           }
@@ -117,15 +122,6 @@
       }
     ],
     "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/hooks/mark-work.sh",
-            "timeout": 3
-          }
-        ]
-      },
       {
         "matcher": "Edit",
         "hooks": [
