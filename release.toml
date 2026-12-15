@@ -101,3 +101,7 @@ field = "version"
 [[targets]]
 file = ".claude-plugin/marketplace.json"
 field = "plugins.0.version"
+
+[[targets]]
+file = "plugins/legion-codex/.codex-plugin/plugin.json"
+field = "version"
