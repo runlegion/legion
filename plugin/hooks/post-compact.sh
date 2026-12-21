@@ -37,9 +37,7 @@ if [ -z "$CWD" ]; then
 fi
 
 OUTPUT="[Legion] POST-COMPACTION RE-ORIENTATION
-IMPORTANT: You just compacted. The compaction summary may be stale or incomplete.
-The information below is your ground truth. Do NOT act on the compaction summary
-until you have read and processed everything here.
+Read the last Legion checkpoint below first. Use the compaction summary only as background.
 
 --- GIT STATE (what is actually committed) ---"
 
@@ -101,6 +99,7 @@ fi
 # missing the hook still emits git ground truth and the footer rather than
 # nothing at all.
 if command -v emit_boot_core >/dev/null 2>&1; then
+  LEGION_FULL_RECOVERY=1
   CORE=$(emit_boot_core)
   if [ -n "$CORE" ]; then
     OUTPUT="$OUTPUT"$'\n\n'"$CORE"
@@ -114,10 +113,10 @@ if [ -n "$BOARD_COUNT" ]; then
 fi
 
 OUTPUT="$OUTPUT"$'\n\n'"--- ACTION REQUIRED ---
-1. Read the git state above. That is what is ACTUALLY done.
-2. Compare with the compaction summary. If they conflict, trust git.
-3. Check the checkpoint reflection for what you were working on.
-4. THEN resume work."
+1. Recover the assigned task, constraints, decisions and next action from the checkpoint.
+2. Verify the assignment and specification revision. Git shows implementation state only.
+3. If the checkpoint is missing or conflicts with the assignment, ask before editing.
+4. Resume within the original authority. Builders must leave specifications and acceptance criteria unchanged, run Legion recall and sym, and escalate conflicts to the caller."
 
 OUTPUT="$OUTPUT"$'\n\n'"[Legion] consult --context <problem> to search all agents | signal --to <agent> --verb question to ask directly | boost --id <id> when a reflection helps"
 

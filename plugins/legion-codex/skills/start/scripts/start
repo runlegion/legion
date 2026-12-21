@@ -4,6 +4,7 @@ if (( $# < 1 || $# > 2 )) || [[ -z "$1" || "$1" == unregistered ]]; then
     echo 'Usage: start EXPECTED_AGENT [AGENT_HOME]' >&2
     exit 2
 fi
+root=$(cd -- "$(dirname "$0")/../../.." && pwd -P)
 home=$(cd -- "${2:-$PWD}" && pwd -P)
 repo=$(legion repo resolve --cwd "$home")
 if [[ "$repo" != "$1" ]]; then
@@ -23,4 +24,8 @@ if [[ "$identity" =~ \(id:\ ([0-9a-f-]{36})\) ]]; then
     fi
 fi
 legion whatami --repo "$repo"
-legion recall --repo "$repo" --domain checkpoint --limit 1 --preview 2000
+source "$root/hooks/checkpoint.sh"
+checkpoint=$(LEGION=legion REPO="$repo" LOG=/dev/stderr legion_boot_fetch_checkpoint)
+printf '%s\n' "${checkpoint:-No checkpoint found.}"
+cat "$root/hooks/recovery.txt"
+bash "$root/hooks/compact.sh" bind "$repo" "$PWD"
