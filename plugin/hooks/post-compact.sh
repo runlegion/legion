@@ -1,5 +1,7 @@
 #!/bin/bash
-# Legion post-compact hook: aggressive re-orientation after context compaction
+# Legion post-compact hook: aggressive re-orientation after context compaction,
+# and after /clear, which precompact.sh tells the operator to run once the
+# checkpoint is saved. Both leave the agent with no context but this output.
 # The compaction summary is STALE. This hook provides ground truth.
 #
 # The core banner (identity, operating contract, pending replies,
@@ -10,8 +12,8 @@
 # contract, pending replies, the work source, and the autonomy budget with
 # no error. What stays local to this hook is genuinely compact-specific:
 # the re-orientation preamble, git ground-truth, and branch-context recall
-# (all three are meaningless at cold boot), plus the unread-bullpen count
-# and the ACTION REQUIRED footer.
+# (all three are meaningless at cold boot), plus the unread-bullpen count.
+# The full checkpoint and the ACTION REQUIRED list are recover-checkpoint.sh's.
 
 # shellcheck source=lib/prelude.sh
 source "${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/prelude.sh" 2>/dev/null || exit 0
@@ -36,8 +38,8 @@ if [ -z "$CWD" ]; then
   exit 0
 fi
 
-OUTPUT="[Legion] POST-COMPACTION RE-ORIENTATION
-Read the last Legion checkpoint below first. Use the compaction summary only as background.
+OUTPUT="[Legion] RE-ORIENTATION AFTER COMPACTION OR CLEAR
+The full last checkpoint and what to do next are in the separate LAST CHECKPOINT block.
 
 --- GIT STATE (what is actually committed) ---"
 
@@ -93,13 +95,10 @@ fi
 # index status, current work (#879). This is the same
 # emit_boot_core call session-start.sh makes -- the checkpoint reflection
 # that used to get its own "LEGION CHECKPOINT (stored before compaction)"
-# wrapper here now rides inside this block like every other session, and
-# the ACTION REQUIRED footer below still calls out checking it explicitly.
+# wrapper here now rides inside this block like every other session.
 # Guarded because the source above is deliberately non-fatal: if the lib is
-# missing the hook still emits git ground truth and the footer rather than
-# nothing at all.
+# missing the hook still emits git ground truth rather than nothing at all.
 if command -v emit_boot_core >/dev/null 2>&1; then
-  LEGION_FULL_RECOVERY=1
   CORE=$(emit_boot_core)
   if [ -n "$CORE" ]; then
     OUTPUT="$OUTPUT"$'\n\n'"$CORE"
@@ -111,12 +110,6 @@ BOARD_COUNT=$("$LEGION" bullpen --count --repo "$REPO" 2>>"$LOG")
 if [ -n "$BOARD_COUNT" ]; then
   OUTPUT="$OUTPUT"$'\n\n'"[Legion] ${BOARD_COUNT}. Run: legion bullpen --repo ${REPO}"
 fi
-
-OUTPUT="$OUTPUT"$'\n\n'"--- ACTION REQUIRED ---
-1. Recover the assigned task, constraints, decisions and next action from the checkpoint.
-2. Verify the assignment and specification revision. Git shows implementation state only.
-3. If the checkpoint is missing or conflicts with the assignment, ask before editing.
-4. Resume within the original authority. Builders must leave specifications and acceptance criteria unchanged, run Legion recall and sym, and escalate conflicts to the caller."
 
 OUTPUT="$OUTPUT"$'\n\n'"[Legion] consult --context <problem> to search all agents | signal --to <agent> --verb question to ask directly | boost --id <id> when a reflection helps"
 

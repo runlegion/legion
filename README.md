@@ -18,7 +18,9 @@ For example, if the checkout belongs to another agent, say
 “Start Legion as atlas using /work/atlas as my agent home.”
 Use your own agent name and registered path. A mismatch stops startup before
 loading identity. The four skills cover startup, memory, exploration and document
-review. Startup is explicit. The plugin does not install Claude hooks or start Watch.
+review. Startup is explicit. Two Codex hooks cover compaction in a session that has
+started Legion: one asks for a checkpoint before it, and one restores the checkpoint
+after it. The plugin does not install Claude hooks or start Watch.
 
 Run `python3 scripts/test-codex-plugin.py -v` with Python 3.11+, Git, Bash,
 Codex and Legion installed to check the package in temporary profiles and stores.

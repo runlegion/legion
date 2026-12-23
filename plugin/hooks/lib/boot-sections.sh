@@ -64,32 +64,21 @@ append_block() {
   fi
 }
 
-# Cold starts keep their existing preview. For recovery, skip legacy
-# transcript fragments and fetch the newest real checkpoint in full.
+# legion_boot_fetch_checkpoint -- last checkpoint reflection. The
+# /checkpoint command and the precompact safety-net both write
+# domain=checkpoint; freshest wins. Transitional fallback: before the
+# snooze->checkpoint rename (#568), the deliberate session summary lived in
+# domain=snooze. Surface a legacy snooze reflection only when no checkpoint
+# exists yet, so the first session after upgrade does not lose its anchor.
+# Remove once domain=snooze has aged out.
+# --preview 2000, not 500. Cold boot capped at 500 and post-compact passed
+# no --preview at all (full text). Consolidating on 500 would silently
+# truncate the checkpoint on the ONE path that exists to restore it -- a
+# just-compacted agent has nothing else. 2000 matches the whoami banner cap
+# (#342) and is applied to BOTH callers, since a per-caller preview length
+# is exactly the branching this file forbids.
 legion_boot_fetch_checkpoint() {
-  local out limit=8 id count
-  if [[ "${LEGION_FULL_RECOVERY:-}" == 1 ]]; then
-    while :; do
-      out=$("$LEGION" recall --repo "$REPO" --domain checkpoint --tier card --limit "$limit" 2>>"$LOG") || return 1
-      [[ -n "$out" ]] || break
-      id=$(printf '%s\n' "$out" | awk '/^- / && !/^- \[COMPACT CHECKPOINT\]/ && /\(id: [0-9a-f-]+, score:/ {
-        sub(/^.*\(id: /,""); sub(/,.*/,""); print; exit
-      }')
-      if [[ -n "$id" ]]; then
-        "$LEGION" recall --repo "$REPO" --id "$id" 2>>"$LOG"
-        return
-      fi
-      count=$(printf '%s\n' "$out" | grep -c '^- ' || true)
-      if [[ "$count" == 0 ]]; then
-        [[ "$out" != *"[COMPACT CHECKPOINT]"* ]] && printf '%s' "$out"
-        return
-      fi
-      (( count >= limit )) || break
-      limit=$((limit * 2))
-    done
-    "$LEGION" recall --repo "$REPO" --domain snooze --limit 1 2>>"$LOG"
-    return
-  fi
+  local out
   out=$("$LEGION" recall --repo "$REPO" --domain checkpoint --limit 1 --preview 2000 2>>"$LOG")
   if [ -z "$out" ]; then
     out=$("$LEGION" recall --repo "$REPO" --domain snooze --limit 1 --preview 2000 2>>"$LOG")

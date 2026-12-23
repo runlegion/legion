@@ -55,13 +55,19 @@ goal, and `autonomy status`. Identity precedes work by construction (#338).
 Bulk recall, `legion surface` and the bullpen are deliberately NOT in the
 banner -- they are pulled on demand during the session.
 
-### SessionStart / compact
+### SessionStart / compact and clear
+
+Two hooks fire:
+
+**recover-checkpoint.sh** (timeout: 15s)
+
+Restores the newest checkpoint in full, skipping old `[COMPACT CHECKPOINT]` transcript fragments, and lists what to do next. It is separate because Claude Code caps each hook's output at 10,000 characters. A checkpoint over 8,000 characters is cut, with the command that reads the rest. Cold start keeps its 2,000-character preview (#1560).
 
 **post-compact.sh** (timeout: 15s)
 
-Fires after context compaction. The compaction summary may be stale -- this hook provides ground truth:
+Fires after context compaction and after `/clear`:
 
-1. Outputs `[Legion] POST-COMPACTION RE-ORIENTATION` header
+1. Outputs `[Legion] RE-ORIENTATION AFTER COMPACTION OR CLEAR` header
 2. Shows `git log --oneline -10` and `git status --short` from the working directory
 3. Shows the current branch name
 4. Recalls branch-specific context if on a feature branch
@@ -70,8 +76,6 @@ Fires after context compaction. The compaction summary may be stale -- this hook
    goal and autonomy budget survive compaction (#879). Before #879 this hook
    emitted only a bare checkpoint and a compacted agent silently lost the rest.
 6. Checks unread bullpen count
-7. Appends action items: trust git over the compaction summary, read the
-   checkpoint, then resume
 
 `legion surface` is no longer called here (#879); it remains available on
 demand via `/legion:surface`. Cross-repo high-value reflections and chain
@@ -81,13 +85,7 @@ extensions are therefore not surfaced automatically after a compaction.
 
 **precompact.sh** (timeout: 10s)
 
-Fires before context compaction. Extracts recent assistant output from the session transcript and saves it as a checkpoint reflection:
-
-1. Reads `transcript_path` from hook input JSON
-2. Extracts the last ~2000 chars of assistant text from the transcript JSONL (tries two format variants)
-3. Stores as: `legion reflect --repo <repo> --text "[COMPACT CHECKPOINT] Work in progress before compaction: <context>" --domain "checkpoint" --tags "auto,precompact"`
-
-This checkpoint is recalled by the post-compact hook to restore continuity.
+Fires before context compaction. It blocks the compaction and asks the operator to run `/legion:checkpoint`, then `/clear`. It writes nothing to memory: the agent writes the checkpoint, and recover-checkpoint.sh restores it after the clear.
 
 ### Stop
 

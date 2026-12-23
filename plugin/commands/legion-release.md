@@ -29,7 +29,7 @@ legion --version
 python3 scripts/test-codex-plugin.py -v
 ```
 
-Confirm all four tests pass. If a tool is missing, arrange a run on a host
+Confirm all five tests pass. If a tool is missing, arrange a run on a host
 with the tools installed before proceeding. The suite uses disposable
 profiles and exercises the CLI without a live model.
 

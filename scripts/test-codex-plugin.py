@@ -115,7 +115,8 @@ class PluginTest(unittest.TestCase):
         self.assertIsNone(run("after", "other"))
         self.assertFalse(run("before")["continue"])
         ctx = run("after")["hookSpecificOutput"]["additionalContext"]
-        for value in ("sanity-identity", "sanity-workflow", anchor, "run Legion recall and sym"):
+        for value in ("sanity-identity", "sanity-workflow", anchor, "run Legion recall and sym",
+                      "Trust git over the checkpoint"):
             self.assertIn(value, ctx)
         self.assertNotIn("stale fragment", ctx)
         self.assertNotIn("legion-identity", ctx)
