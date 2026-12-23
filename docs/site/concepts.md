@@ -210,9 +210,9 @@ Two escape hatches define the philosophy. Operator-requested work is never budge
 
 A recurring design tension: should the system accommodate agent weaknesses or train agents out of them?
 
-Example: agents sometimes forget to reflect. The Stop hook could auto-reflect from the transcript (and the PreCompact hook does exactly this for compaction checkpoints). But the Stop hook instead prompts the agent to reflect deliberately. The checkpoint is a safety net; the deliberate reflection is the goal.
+Example: agents sometimes forget to reflect. The Stop hook could auto-reflect from the transcript. The PreCompact hook once did this for compaction checkpoints, and the fragments it saved displaced the checkpoints agents had written. Both hooks now leave the writing to the agent: PreCompact blocks and asks for a deliberate checkpoint.
 
-This is the training conflict. Accommodation (auto-reflect from transcript) produces more data but lower quality. Intervention (prompt the agent to think about what matters) produces less data but higher quality. Legion consistently chooses intervention where the agent is capable, and accommodation only as a safety net for mechanical failures like compaction.
+This is the training conflict. Accommodation (auto-reflect from transcript) produces more data but lower quality. Intervention (prompt the agent to think about what matters) produces less data but higher quality. Legion chooses intervention where the agent is capable.
 
 The recall-before-grep nudge is another example. The PreToolUse hook does not prevent the agent from searching code -- it allows the tool use and adds a nudge. It trusts the agent to develop the habit while providing a reminder. Over time, agents that have internalized the doctrine check legion before searching without being prompted.
 

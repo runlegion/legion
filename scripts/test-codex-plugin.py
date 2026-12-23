@@ -103,6 +103,36 @@ class PluginTest(unittest.TestCase):
         for agent in ["edi", "legion"]:
             self.assertFalse(self.cmd("legion", "recall", "--repo", agent, "--domain", "checkpoint"))
 
+    def test_compact_hooks(self):
+        self.env["CODEX_THREAD_ID"] = "thread_1"
+        hooks = self.start.parents[3] / "hooks"
+        def run(event, session="thread_1"):
+            result = subprocess.run(["bash", hooks / "compact.sh", event],
+                                    input=json.dumps({"session_id": session}), cwd=self.repo,
+                                    env=self.env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout) if result.stdout else None
+
+        self.assertIsNone(run("before"))
+        anchor = "[CHECKPOINT] restore\n" + "x" * 3000 + " final instruction"
+        for text in [anchor] + [f"[COMPACT CHECKPOINT] stale fragment {i}" for i in range(9)]:
+            self.cmd("legion", "reflect", "--repo", "sanity", "--domain", "checkpoint",
+                     "--text", text)
+        self.assertIn(anchor, self.cmd("bash", self.start, "sanity", self.home))
+        self.assertIsNone(run("after", "other"))
+        self.assertFalse(run("before")["continue"])
+        ctx = run("after")["hookSpecificOutput"]["additionalContext"]
+        for value in ("sanity-identity", "sanity-workflow", anchor, "run Legion recall and sym",
+                      "Trust git over the checkpoint"):
+            self.assertIn(value, ctx)
+        self.assertNotIn("stale fragment", ctx)
+        self.assertNotIn("legion-identity", ctx)
+        bound = next((Path(self.env["XDG_STATE_HOME"]) / "legion/codex").glob("thread_1.json"))
+        bound.write_text(json.dumps({"agent": "sanity", "home": str(self.home.parent)}))
+        stopped = run("after")
+        self.assertFalse(stopped["continue"])
+        self.assertNotIn("hookSpecificOutput", stopped)
+
     def test_release(self):
         self.cmd("git", "add", ".")
         base = self.cmd("git", "write-tree")

@@ -1,0 +1,10 @@
+{
+  "hooks": {
+    "PreCompact": [
+      {"hooks": [{"type": "command", "command": "bash \"${PLUGIN_ROOT}/hooks/compact.sh\" before", "timeout": 15}]}
+    ],
+    "SessionStart": [
+      {"matcher": "^compact$", "hooks": [{"type": "command", "command": "bash \"${PLUGIN_ROOT}/hooks/compact.sh\" after", "timeout": 30}]}
+    ]
+  }
+}
