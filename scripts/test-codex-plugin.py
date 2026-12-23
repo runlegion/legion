@@ -77,6 +77,13 @@ class PluginTest(unittest.TestCase):
                      self.cmd("bash", self.start, "sanity", self.home)]:
             self.assertLess(boot.index("sanity-identity"), boot.index("sanity-workflow"))
             self.assertNotRegex(boot, r"(edi|legion)-(identity|workflow)")
+        self.cmd("legion", "reflect", "--repo", "rookie", "--domain", "identity",
+                 "--text", "rookie-identity")
+        rookie = self.home.parent.parent / "rookie"
+        rookie.mkdir()
+        with (self.home.parents[1] / "data/watch.toml").open("a") as watch:
+            watch.write(f'[[repos]]\nname="rookie"\nworkdir={json.dumps(str(rookie))}\n')
+        self.assertIn("No workflow record for rookie.", self.cmd("bash", self.start, "rookie", rookie))
 
     def test_wrong_agent(self):
         for path in [self.repo, self.home.parent, self.profile]:

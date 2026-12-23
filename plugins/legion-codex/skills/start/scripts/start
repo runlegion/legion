@@ -23,7 +23,8 @@ if [[ "$identity" =~ \(id:\ ([0-9a-f-]{36})\) ]]; then
         printf '%s\n' "$chain"
     fi
 fi
-legion whatami --repo "$repo"
+workflow=$(legion whatami --repo "$repo")
+printf '%s\n' "${workflow:-No workflow record for $repo.}"
 source "$root/hooks/checkpoint.sh"
 checkpoint=$(LEGION=legion REPO="$repo" LOG=/dev/stderr legion_boot_fetch_checkpoint)
 printf '%s\n' "${checkpoint:-No checkpoint found.}"
