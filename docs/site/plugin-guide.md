@@ -61,7 +61,7 @@ Two hooks fire:
 
 **recover-checkpoint.sh** (timeout: 15s)
 
-Restores the newest checkpoint in full, skipping old `[COMPACT CHECKPOINT]` transcript fragments, and lists what to do next. It is separate because Claude Code caps each hook's output at 10,000 characters. A checkpoint over 8,000 characters is cut, with the command that reads the rest. Cold start keeps its 2,000-character preview (#1560).
+Restores the newest checkpoint in full, skipping old `[COMPACT CHECKPOINT]` transcript fragments, and lists what to do next. It is separate because Claude Code caps each hook's output at 10,000 characters. A checkpoint over 8,000 characters is cut, with the command that reads the rest. It is silent in an unregistered folder. Cold start keeps its 2,000-character preview (#1560).
 
 **post-compact.sh** (timeout: 15s)
 

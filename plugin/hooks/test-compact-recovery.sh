@@ -10,7 +10,11 @@ cat > "$LEGION_BIN" <<'STUB'
 #!/bin/bash
 case "$*" in
   reflect*) touch "$WORK/writes"; exit 1 ;;
-  *'--id 1234'*) printf "%${SIZE}sEND-OF-CHECKPOINT" x ;;
+  *'--id 1234'*)
+    [[ -z "${BROKEN_ID:-}" ]] || exit 1
+    body=$(printf "%${SIZE}sEND-OF-CHECKPOINT" x)
+    [[ "$*" != *--preview* ]] || body=${body:0:2000}
+    printf '%s' "$body" ;;
   *'--domain checkpoint'*)
     [[ -z "${BROKEN:-}" ]] || exit 1
     [[ -z "${EMPTY:-}" ]] || exit 0
@@ -24,19 +28,29 @@ chmod +x "$LEGION_BIN"
 event=$(jq -nc --arg cwd "$WORK" '{cwd:$cwd, source:"clear"}')
 recover() { bash "$CLAUDE_PLUGIN_ROOT/hooks/recover-checkpoint.sh" <<< "$event" | jq -r .hookSpecificOutput.additionalContext; }
 
-bash "$CLAUDE_PLUGIN_ROOT/hooks/precompact.sh" <<< "$event" | jq -e '.decision=="block"' >/dev/null
-[[ ! -e "$WORK/writes" ]]
+# Explicit exits: macOS ships bash 3.2, where set -e ignores a failed [[ ]].
+fail() { echo "FAIL: $1" >&2; exit 1; }
+has() { [[ "$1" == *"$2"* ]] || fail "$3"; }
+
+bash "$CLAUDE_PLUGIN_ROOT/hooks/precompact.sh" <<< "$event" | jq -e '.decision=="block"' >/dev/null || fail 'precompact does not block'
+[[ ! -e "$WORK/writes" ]] || fail 'precompact wrote a reflection'
 
 ctx=$(recover)
-[[ "$ctx" == *END-OF-CHECKPOINT* && "$ctx" != *fragment* ]]
-[[ "$ctx" == *'Trust git over the checkpoint'* && "$ctx" == *'leave specifications'* ]]
+has "$ctx" END-OF-CHECKPOINT 'the full checkpoint is missing'
+[[ "$ctx" != *fragment* ]] || fail 'a fragment was restored'
+has "$ctx" 'Trust git over the checkpoint' 'the git rule is missing'
+has "$ctx" 'leave specifications' 'the specification rule is missing'
 
 ctx=$(SIZE=20000 recover)
-[[ "${#ctx}" -lt 10000 && "$ctx" == *'recall --repo fixture --id 1234'* && "$ctx" == *'ACTION REQUIRED'* ]]
-[[ "$(BROKEN=1 recover)" == *'could not be read'* ]]
-[[ "$(EMPTY=1 recover)" == *LEGACY-SNOOZE* ]]
+[[ "${#ctx}" -lt 10000 ]] || fail 'the output passes the 10,000-character cap'
+has "$ctx" 'recall --repo fixture --id 1234' 'a cut checkpoint does not say how to read the rest'
+has "$ctx" 'ACTION REQUIRED' 'a cut checkpoint loses the next steps'
+has "$(BROKEN=1 recover)" 'could not be read' 'a failed list is silent'
+has "$(BROKEN_ID=1 recover)" 'could not be read' 'a failed fetch is silent'
+has "$(EMPTY=1 recover)" LEGACY-SNOOZE 'the snooze fallback is missing'
+[[ -z "$(LEGION_REPO=unregistered recover)" ]] || fail 'an unregistered folder restored a checkpoint'
 
 # /clear is the path precompact.sh sends the operator down, so it must recover too.
 jq -e '.hooks.SessionStart[] | select(.hooks[].command | endswith("recover-checkpoint.sh")) | .matcher == "compact|clear"' \
-  "$(dirname "$0")/hooks.json" >/dev/null
+  "$(dirname "$0")/hooks.json" >/dev/null || fail 'recovery does not run on compact and clear'
 echo 'Compact recovery passed'

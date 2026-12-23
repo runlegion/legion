@@ -108,7 +108,7 @@ class PluginTest(unittest.TestCase):
 
         self.assertIsNone(run("before"))
         anchor = "[CHECKPOINT] restore\n" + "x" * 3000 + " final instruction"
-        for text in [anchor, "[COMPACT CHECKPOINT] stale fragment"]:
+        for text in [anchor] + [f"[COMPACT CHECKPOINT] stale fragment {i}" for i in range(9)]:
             self.cmd("legion", "reflect", "--repo", "sanity", "--domain", "checkpoint",
                      "--text", text)
         self.assertIn(anchor, self.cmd("bash", self.start, "sanity", self.home))
@@ -120,6 +120,11 @@ class PluginTest(unittest.TestCase):
             self.assertIn(value, ctx)
         self.assertNotIn("stale fragment", ctx)
         self.assertNotIn("legion-identity", ctx)
+        bound = next((Path(self.env["XDG_STATE_HOME"]) / "legion/codex").glob("thread_1.json"))
+        bound.write_text(json.dumps({"agent": "sanity", "home": str(self.home.parent)}))
+        stopped = run("after")
+        self.assertFalse(stopped["continue"])
+        self.assertNotIn("hookSpecificOutput", stopped)
 
     def test_release(self):
         self.cmd("git", "add", ".")

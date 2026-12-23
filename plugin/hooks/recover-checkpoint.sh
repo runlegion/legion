@@ -16,7 +16,9 @@ LOG="$LEGION_HOOK_LOG"
 MAX=8000
 
 legion_hook_parse || exit 0
-if [ -z "$CWD" ] || [ -z "$REPO" ]; then
+# `unregistered` holds writes from every unregistered folder, so a checkpoint
+# there may belong to another project.
+if [ -z "$CWD" ] || [ -z "$REPO" ] || [ "$REPO" = unregistered ]; then
   exit 0
 fi
 
@@ -50,8 +52,12 @@ if ! fetch_checkpoint; then
 elif [ -z "$CHECKPOINT" ]; then
   CHECKPOINT="[Legion] No checkpoint found."
 elif [ "${#CHECKPOINT}" -gt "$MAX" ]; then
+  REST="--domain snooze --limit 1"
+  if [ -n "$ID" ]; then
+    REST="--id $ID"
+  fi
   CHECKPOINT="${CHECKPOINT:0:$MAX}
-[Legion] CUT HERE. Read the rest before working: legion recall --repo $REPO${ID:+ --id $ID}"
+[Legion] CUT HERE. Read the rest before working: legion recall --repo $REPO $REST"
 fi
 
 emit_context "SessionStart" "[Legion] LAST CHECKPOINT -- read this first

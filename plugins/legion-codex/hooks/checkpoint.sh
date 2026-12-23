@@ -13,10 +13,6 @@ legion_boot_fetch_checkpoint() {
       return
     fi
     count=$(printf '%s\n' "$out" | grep -c '^- ' || true)
-    if [[ "$count" == 0 ]]; then
-      [[ "$out" != *"[COMPACT CHECKPOINT]"* ]] && printf '%s' "$out"
-      return
-    fi
     (( count >= limit )) || break
     limit=$((limit * 2))
   done
