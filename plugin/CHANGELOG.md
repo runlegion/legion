@@ -1,5 +1,116 @@
 # Legion Changelog
 
+## 0.44.16
+
+The checkpoint-recovery release. A session resumed mid-sentence after compaction, because
+a fragment of its own transcript, saved by the PreCompact hook, had displaced the
+checkpoint the agent wrote. The hook no longer saves fragments, and the last checkpoint an
+agent wrote now comes back after compaction and after `/clear`. Legion can also be
+installed in Codex, with four skills and its own compaction recovery. The two builder
+agents, rusty and typey, now treat the issue and its specification as read-only and must
+run `legion recall` and `legion sym` before they edit. None of this has been tried in a
+live session yet; "Known issues" lists what was not run.
+
+Patch release: a fix to the compaction hooks, a fix to two agent definitions, and a
+separate, opt-in Codex plugin, which is new surface scoped to the 0.44 line by #1558. No
+Rust code change, no new command or flag, no wire-format change and no schema migration.
+
+### New
+
+- **Legion installs in Codex** (PR #1559, PR #1561, #1558). The repo now carries a Codex
+  marketplace (`.agents/plugins/marketplace.json`) and a plugin at `plugins/legion-codex`.
+  From a local checkout with the `legion` CLI on PATH, `codex plugin marketplace add
+  "$PWD"` and `codex plugin add legion@legion-local` install four skills: `start`,
+  `memory`, `explore` and `documents`. Startup is explicit: the operator names the agent,
+  and its registered home when the session is working in another repo. The start script
+  resolves that home with `legion repo resolve` and compares it with the name before it
+  reads any record, so a mismatch exits with an error and loads no identity. On a match it
+  prints the agent's identity, workflow and last checkpoint, and says so when there is no
+  workflow record or checkpoint. The plugin does not start Watch or install the Claude
+  Code hooks.
+- **Codex recovers only a session that started Legion** (PR #1561, #1560). A successful
+  start records the verified agent and home for that Codex thread. Before compaction, the
+  plugin's hook stops the thread and asks for a checkpoint through the memory skill. After
+  compaction, it verifies the agent again and restores its identity, workflow and full
+  checkpoint, or stops when verification fails. A thread with no record is left alone.
+  There is no Codex hook for a cleared session; the operator resumes with the start skill.
+- **The Codex plugin is versioned and checked with the release** (PR #1559, PR #1561,
+  #1558). Its manifest is a third `[[targets]]` entry in `release.toml`, so the version
+  bump rewrites and stages it with the two Claude files, and the pre-commit version sync
+  also runs when it is staged. `/legion:legion-release` now asks for `python3
+  scripts/test-codex-plugin.py -v` before the bump. The suite uses temporary profiles and
+  stores and no live model; CI does not run it.
+
+### Fixed
+
+- **The full checkpoint comes back after compaction and after `/clear`** (PR #1561,
+  #1560). The compaction block sent the operator to `/clear`, but no hook restored
+  anything there: `post-compact.sh` ran after compaction only and `session-start.sh` at
+  startup only. After compaction, recovery took the newest checkpoint record, which could
+  be a transcript fragment, and showed at most 2,000 characters of it inside the boot
+  banner. Claude Code also caps each hook's output at 10,000 characters and shows only a
+  2,000-character preview of anything longer, and the banner alone can pass that. The
+  checkpoint now has its own hook, `plugin/hooks/recover-checkpoint.sh`, which runs beside
+  `post-compact.sh`. The hook skips records marked `[COMPACT CHECKPOINT]`, searches
+  further back when it finds only those, reads the chosen record in full by ID, and falls
+  back to the older `snooze` domain. A checkpoint over 8,000 characters is cut there, with
+  the command that reads the rest, and a failed read says so. Both hooks now run after
+  compaction and after `/clear`.
+- **PreCompact saves nothing and asks for a checkpoint** (PR #1561, #1560).
+  `plugin/hooks/precompact.sh` still blocks compaction, but no longer writes the tail of
+  the transcript to memory as a checkpoint. It asks the operator to run
+  `/legion:checkpoint` and then `/clear`. A hook cannot run that command itself, so if the
+  operator skips it, there is no automatic fallback: recovery restores the previous
+  checkpoint.
+- **Recovery says what git decides and what it does not** (PR #1561, #1560). The next
+  steps now come with the checkpoint instead of at the end of the banner. They tell the
+  agent to trust git for what is committed or merged, that git does not decide what the
+  specification requires, to ask before editing when the checkpoint is missing or
+  conflicts with the assignment, and that builders leave specifications and acceptance
+  criteria unchanged. The Codex plugin uses the same four steps.
+- **Recovery in an unregistered folder restores no checkpoint** (PR #1561, #1560). All
+  unregistered folders share one store, so a checkpoint there may be another project's.
+  After compaction or `/clear` in one, `recover-checkpoint.sh` is silent and
+  `post-compact.sh` leaves out the boot banner; the git state still shows. The branch
+  recall and the bullpen count still read the shared store.
+- **rusty and typey are told never to change the spec** (PR #1563, #1562). When the code
+  differed from what they expected, the builders edited the specification. A new Authority
+  section in `plugin/agents/rusty.md` and `plugin/agents/typey.md` makes the issue,
+  specification, acceptance criteria and supplied scenarios read-only, in local files and
+  remote records, and rules out changing them through another agent. Where code falls
+  short of a clear requirement, the builder fixes the code. When it thinks the spec is
+  wrong, or a linked document's revision differs from the one the issue cites, it stops,
+  quotes the criterion and asks the caller. An issue that links no spec is itself the
+  spec, and one that cites no revision uses the current one; both proceed.
+- **rusty and typey recall and look up symbols before editing** (PR #1563, #1562). "Look
+  first" is now an ordered list: `legion recall`, then `legion sym`, then `legion sym etc
+  find-content` for literals. It says grep cannot substitute for recall or symbol lookup,
+  and every report must list the queries and findings, including empty ones. A missing or
+  stale index is refreshed once with `legion index <repo>`, and the builder stops only if
+  the lookup still fails. rusty also takes typey's rule that close is not covering: code
+  that needs further filtering or combining is reused in the build, not reported as the
+  finished work. Both now settle placement before predicting size, under the same rules.
+
+### Known issues
+
+- **Not tested live** (#1560, #1558, #1562). No live compaction or `/clear` has been run
+  in Claude Code or Codex. Recovery was tested by calling the hook scripts directly
+  against fixtures. No live Codex model scenario has been run: starting an agent, carrying
+  a decision into a new session, and reviewing a proof that has not shipped are all
+  untried with a model. No live builder run has used the new rusty and typey text, which
+  is instruction and not enforcement.
+- **Cold start is unchanged, and the banner keeps its preview** (#1560). A new session
+  still reads the newest checkpoint record as a 2,000-character preview, so a fragment
+  saved by an earlier version can appear there until a newer checkpoint is written. The
+  banner after compaction and `/clear` carries the same preview; the recovery text tells
+  the agent to ignore any other checkpoint that starts with `[COMPACT CHECKPOINT]`.
+- **The post-compact banner can still pass 10,000 characters** (#1560). The checkpoint no
+  longer depends on it, but in a repo with a long contract the agent may get only a
+  preview of the banner, which carries its identity.
+- **Old subagent checkpoints are not skipped** (#1440). Legion no longer saves them, but a
+  `[SUBAGENT CHECKPOINT]` record from an earlier version is restored if it is newer than
+  the agent's own last checkpoint.
+
 ## 0.44.15
 
 The curl release. legion-cmd's shipped policy asked for approval on every `curl`,
