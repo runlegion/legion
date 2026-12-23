@@ -4,7 +4,7 @@
 set -eo pipefail
 # shellcheck source=tests/testutil.sh
 source "$(dirname "$0")/tests/testutil.sh"
-make_plugin_root precompact.sh recover-checkpoint.sh
+make_plugin_root precompact.sh recover-checkpoint.sh post-compact.sh
 export LEGION_BIN="$WORK/plugin/bin/legion" LEGION_REPO=fixture PATH="$WORK/plugin/bin:$PATH" WORK SIZE=3000
 cat > "$LEGION_BIN" <<'STUB'
 #!/bin/bash
@@ -49,6 +49,12 @@ has "$(BROKEN=1 recover)" 'could not be read' 'a failed list is silent'
 has "$(BROKEN_ID=1 recover)" 'could not be read' 'a failed fetch is silent'
 has "$(EMPTY=1 recover)" LEGACY-SNOOZE 'the snooze fallback is missing'
 [[ -z "$(LEGION_REPO=unregistered recover)" ]] || fail 'an unregistered folder restored a checkpoint'
+
+banner() { bash "$CLAUDE_PLUGIN_ROOT/hooks/post-compact.sh" <<< "$event" 2>/dev/null | jq -r .hookSpecificOutput.additionalContext; }
+has "$(banner)" fragment 'the banner stub shows no checkpoint, so the next check proves nothing'
+ctx=$(LEGION_REPO=unregistered banner)
+has "$ctx" 'GIT STATE' 'an unregistered folder lost its git state'
+[[ "$ctx" != *CHECKPOINT* ]] || fail 'the banner shows a checkpoint in an unregistered folder'
 
 # /clear is the path precompact.sh sends the operator down, so it must recover too.
 jq -e '.hooks.SessionStart[] | select(.hooks[].command | endswith("recover-checkpoint.sh")) | .matcher == "compact|clear"' \

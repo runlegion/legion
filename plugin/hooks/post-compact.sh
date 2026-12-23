@@ -38,10 +38,11 @@ if [ -z "$CWD" ]; then
   exit 0
 fi
 
-OUTPUT="[Legion] RE-ORIENTATION AFTER COMPACTION OR CLEAR
-The full last checkpoint and what to do next are in the separate LAST CHECKPOINT block.
-
---- GIT STATE (what is actually committed) ---"
+OUTPUT="[Legion] RE-ORIENTATION AFTER COMPACTION OR CLEAR"
+if [ "$REPO" != unregistered ]; then
+  OUTPUT="$OUTPUT"$'\n'"The full last checkpoint and what to do next are in the separate LAST CHECKPOINT block."
+fi
+OUTPUT="$OUTPUT"$'\n\n'"--- GIT STATE (what is actually committed) ---"
 
 # Git state: what's actually done vs what the summary thinks
 GIT_LOG=$(cd "$CWD" && git log --oneline -10 2>/dev/null)
@@ -98,7 +99,9 @@ fi
 # wrapper here now rides inside this block like every other session.
 # Guarded because the source above is deliberately non-fatal: if the lib is
 # missing the hook still emits git ground truth rather than nothing at all.
-if command -v emit_boot_core >/dev/null 2>&1; then
+# Skipped for `unregistered`: its records may be another project's, as in
+# recover-checkpoint.sh. The git state above still shows.
+if [ "$REPO" != unregistered ] && command -v emit_boot_core >/dev/null 2>&1; then
   CORE=$(emit_boot_core)
   if [ -n "$CORE" ]; then
     OUTPUT="$OUTPUT"$'\n\n'"$CORE"
