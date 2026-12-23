@@ -18,6 +18,21 @@ Confirm you are on `main`, the tree is clean, and local `main` is in sync with
 `origin/main`. If not, stop and tell the operator -- do not release from a dirty or
 behind tree. (`scripts/release.sh` re-checks these, but fail early and clearly.)
 
+Run the manual Codex release check from the repository root before bumping
+the version. CI does not run this suite. Use Python 3.11+ with Git, Bash,
+Codex CLI and Legion on PATH. The verified versions are Codex CLI 0.177.4
+and Legion 0.44.11. Record both CLI versions and the result in the release PR.
+
+```bash
+codex --version
+legion --version
+python3 scripts/test-codex-plugin.py -v
+```
+
+Confirm all four tests pass. If a tool is missing, arrange a run on a host
+with the tools installed before proceeding. The suite uses disposable
+profiles and exercises the CLI without a live model.
+
 ## 2. Compute the target version
 
 Read the current version from `Cargo.toml`. From the bump argument, compute the

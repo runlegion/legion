@@ -4,14 +4,33 @@ Self-hosted orchestrator for AI coding agents. Memory, coordination, autonomy.
 
 Written in Rust. Free forever. No cloud required.
 
-## Install
+## Install in Codex
+
+From a local checkout of Legion with the Legion CLI on PATH, run
+
+```bash
+codex plugin marketplace add "$PWD"
+codex plugin add legion@legion-local
+```
+
+Start a new Codex session and ask it to start Legion for your registered agent.
+For example, if the checkout belongs to another agent, say
+“Start Legion as atlas using /work/atlas as my agent home.”
+Use your own agent name and registered path. A mismatch stops startup before
+loading identity. The four skills cover startup, memory, exploration and document
+review. Startup is explicit. The plugin does not install Claude hooks or start Watch.
+
+Run `python3 scripts/test-codex-plugin.py -v` with Python 3.11+, Git, Bash,
+Codex and Legion installed to check the package in temporary profiles and stores.
+
+## Install in Claude Code
 
 ```bash
 /plugin marketplace add runlegion/legion
 /plugin install legion
 ```
 
-## First session
+## First Claude Code session
 
 Legion installs hooks that run automatically. On session start, the agent recalls relevant reflections from past work. On session end, the agent reflects on what it learned. Over time, the agent builds expertise specific to your codebase.
 
