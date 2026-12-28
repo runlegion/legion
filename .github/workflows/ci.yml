@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  pull_request:
+  # The merge queue waits for the same checks.
+  merge_group:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+# The ruleset requires these checks by name. Rust's version and its components come from
+# rust-toolchain.toml. Cargo refuses a workspace with no crates, so its steps wait for the first.
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        if: hashFiles('crates/*/Cargo.toml') != ''
+      - run: cargo check --workspace --locked
+        if: hashFiles('crates/*/Cargo.toml') != ''
+
+  fmt:
+    name: Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo fmt --all --check
+        if: hashFiles('crates/*/Cargo.toml') != ''
+
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        if: hashFiles('crates/*/Cargo.toml') != ''
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        if: hashFiles('crates/*/Cargo.toml') != ''
+
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: git ls-files -z '*.sh' | xargs -0 --no-run-if-empty shellcheck
+
+  test:
+    name: Test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        if: hashFiles('crates/*/Cargo.toml') != ''
+      - run: cargo test --workspace --locked
+        if: hashFiles('crates/*/Cargo.toml') != ''
