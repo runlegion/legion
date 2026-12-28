@@ -180,3 +180,40 @@ fn start(parts: &[Part]) -> Result<(), Error> {
         thread::park();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the flags `typed` after `legion init` change.
+    fn flags(typed: &[&str]) -> Vec<Change> {
+        let config = Config::gather(&[Part::of::<Legion>()]).unwrap();
+        let args = ["legion", "init"].iter().chain(typed);
+        let matches = command(&config).try_get_matches_from(args).unwrap();
+        passed(&config, matches.subcommand_matches("init").unwrap()).unwrap()
+    }
+
+    fn change(key: &str, to: Value) -> Change {
+        Change {
+            section: "legion",
+            key: key.into(),
+            to,
+        }
+    }
+
+    #[test]
+    fn a_yes_or_no_flag_is_a_yes_or_a_no() {
+        let yes = change("mesh", Value::YesNo(true));
+        assert_eq!(flags(&["--mesh", "yes"]), [yes]);
+        assert_eq!(flags(&["--mesh", "no"]), []);
+    }
+
+    #[test]
+    fn a_path_flag_is_a_full_path_and_the_database_is_looked_for_there() {
+        let full = std::env::current_dir().unwrap().join("team.db");
+        let changes = flags(&["--db", "team.db"]);
+        let db = change("db", Value::Path(full.display().to_string()));
+        assert_eq!(changes, [db]);
+        assert_eq!(database(&changes), full);
+    }
+}

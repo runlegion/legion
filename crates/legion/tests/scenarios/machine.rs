@@ -213,8 +213,14 @@ impl Run {
 
     /// Whether legion goes on running, once it has had time to end.
     pub(crate) fn is_running(&mut self) -> bool {
-        while self.hear(GOING).is_ok() {}
-        self.child.try_wait().unwrap().is_none()
+        loop {
+            match self.hear(GOING) {
+                Ok(()) => {}
+                Err(RecvTimeoutError::Timeout) => return self.child.try_wait().unwrap().is_none(),
+                // What legion says ends only when legion does.
+                Err(RecvTimeoutError::Disconnected) => return false,
+            }
+        }
     }
 
     /// Everything legion said.
