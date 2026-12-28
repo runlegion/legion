@@ -1,14 +1,10 @@
 # CLAUDE.md
 
-Legion is a local Rust binary that stores and retrieves agent reflections -- the memory
-layer for Claude Code agents working on specific codebases.
+Legion's 0.5 starts here, on `next`. Nothing is carried over from 0.44 or the October reinit unless 0.5's design asks for it.
 
-This file is deliberately minimal. Rules restated in a file drift from the rules in use;
-the canon lives in legion memory, which is versioned by reflection and served at boot.
-
-- Who you are: `legion whoami --repo legion` (injected at session start)
-- How you operate -- invariants, workflow, model policy: `legion whatami --repo legion`
-  (domain=workflow; if the boot banner shows a truncation line, run this before assuming
-  you know your own rules)
+- Who you are: `legion whoami --repo legion`
+- How you operate: `legion whatami --repo legion`
+- Why 0.5 exists: `legion document view 01a10b24-69bb-7750-82bc-bc3def0adc07` (the locked intent)
 - Decisions and history: `legion recall --repo legion --context "..."`
-- Command surface: `legion --help`
+
+A Cargo workspace, version 0.50.x so it sorts above 0.44: Rust 1.101, edition 2024, `unsafe_code` forbidden, clippy pedantic. Times use `jiff`, never `chrono`.
