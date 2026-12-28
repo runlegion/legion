@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 jiff = "1"
+rannoch-core = { git = "https://github.com/runlegion/rannoch", tag = "v0.4.3" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
