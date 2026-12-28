@@ -24,23 +24,20 @@ synchronous = "full"
 
 ## Legion's section
 
-| Key | What it is | When it is missing |
+| Key | What it is | Default |
 |---|---|---|
-| `db` | Where the database file is, as a full path. | Legion does not start. |
-| `pa` | The name of the team's PA, the agent that connects and prunes the record and brings conflicts to the operators. | Legion does not start. |
+| `db` | Where the database file is, as a full path. | `.legion/legion.db` in your home folder |
+| `pa` | The name of the team's PA, the agent that connects and prunes the record and brings conflicts to the operators. | `"edi"` |
 | `mesh` | Whether this machine shares the team's memory with the team's other machines: `true` or `false`. | `false` |
 
-`db` has no default on purpose. If legion guessed a path, a typo would open a new, empty database, and the team's memory would look lost.
+## Defaults
 
-## When something is wrong with the file
+Anything left out takes the default in the code: legion's for `[legion]`, rannoch's for its own sections. With no file at all, everything does.
 
-- **The file does not parse:** legion does not start.
-- **The file is missing, or `[legion]` is missing or cannot be read:** legion has no `db`, so it does not start, and says so.
-- **One of rannoch's sections is missing, or a value in it cannot be read:** that whole section takes rannoch's defaults, and nothing reports it.
+A section with a value that cannot be read, such as `mesh = "yes"`, takes all of its defaults, and nothing reports it. A file that is not valid TOML stops legion from starting.
 
-Because a mistake can pass unseen in rannoch's sections, and a setting is easy to change, nothing that protects someone is set here. Who may see a memory is never a setting.
+Who may see a memory is never a setting.
 
 ## Not decided
 
 - What the file is called, and where it lives. It has to be a fixed place, because the file is what says where the database is.
-- How legion makes sure `synchronous` is `"full"` when `[store]` is missing or cannot be read.
