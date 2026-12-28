@@ -1,0 +1,26 @@
+[package]
+name = "legion"
+description = "The legion program"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+clap = { version = "4", features = ["string"] }
+legion-config = { path = "../legion-config" }
+legion-init = { path = "../legion-init" }
+rannoch-core.workspace = true
+rannoch-settings.workspace = true
+rannoch-store.workspace = true
+thiserror = "2"
+
+[dev-dependencies]
+portable-pty = "0.9"
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
+
+[lints]
+workspace = true

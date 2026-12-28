@@ -9,6 +9,20 @@ use std::path::{self, PathBuf};
 
 use legion_config::{Change, Config, Value};
 
+/// Writes the settings people care about to `out`, one to a line.
+///
+/// # Errors
+///
+/// When `out` fails.
+pub fn show(config: &Config, out: &mut impl Write) -> io::Result<()> {
+    for question in config.groups().iter().flat_map(|group| &group.questions) {
+        if let Some(show) = &question.show {
+            writeln!(out, "{show:<12}{}", question.now)?;
+        }
+    }
+    Ok(())
+}
+
 /// Asks a person about `config`, and gives what they changed. An empty answer keeps what is
 /// shown.
 ///
@@ -20,12 +34,8 @@ pub fn ask(
     input: &mut impl BufRead,
     out: &mut impl Write,
 ) -> io::Result<Vec<Change>> {
+    show(config, out)?;
     let groups = config.groups();
-    for question in groups.iter().flat_map(|group| &group.questions) {
-        if let Some(show) = &question.show {
-            writeln!(out, "{show:<12}{}", question.now)?;
-        }
-    }
     let keep = if config.all_default() {
         "Use defaults?"
     } else {
@@ -65,12 +75,7 @@ fn answer(
         Value::Text(now) => Value::Text(line(input, out, ask, now)?),
         Value::Path(now) => {
             let typed = line(input, out, ask, now)?;
-            if typed == *now {
-                return Ok(Value::Path(typed));
-            }
-            let full = path::absolute(from_home(&typed))?;
-            let text = full.into_os_string().into_string();
-            Value::Path(text.map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?)
+            Value::Path(if typed == *now { typed } else { full(&typed)? })
         }
         Value::YesNo(now) => Value::YesNo(yes(input, out, ask, *now)?),
     })
@@ -105,6 +110,17 @@ fn yes(input: &mut impl BufRead, out: &mut impl Write, ask: &str, now: bool) -> 
     }
 }
 
+/// `typed` as a full path.
+///
+/// # Errors
+///
+/// When it is empty or is not text.
+pub fn full(typed: &str) -> io::Result<String> {
+    let full = path::absolute(from_home(typed))?.into_os_string();
+    full.into_string()
+        .map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
 /// `typed`, with a leading `~/` as the home folder: no shell expands what is typed at a question.
 fn from_home(typed: &str) -> PathBuf {
     match (typed.strip_prefix("~/"), env::home_dir()) {
@@ -137,31 +153,9 @@ mod tests {
     }
 
     #[test]
-    fn enter_takes_the_defaults_and_changes_nothing() {
-        assert_eq!(asked(&[Part::of::<Legion>()], "\n").unwrap(), []);
-    }
-
-    #[test]
-    fn only_the_chosen_crates_settings_are_asked() {
-        let parts = [Part::of::<Legion>(), Part::of::<Watch>()];
-        let change = Change {
-            section: "watch",
-            key: "on".into(),
-            to: Value::YesNo(true),
-        };
-        assert_eq!(asked(&parts, "no\n\nyes\nyes\n").unwrap(), [change]);
-    }
-
-    #[test]
     fn a_yes_or_no_is_asked_again_until_it_is_one() {
         let changes = asked(&[Part::of::<Watch>()], "no\nmaybe\nY\n").unwrap();
         assert_eq!(changes[0].to, Value::YesNo(true));
-    }
-
-    #[test]
-    fn a_person_who_leaves_early_changes_nothing() {
-        let left = asked(&[Part::of::<Legion>()], "no\njarvis\n").unwrap_err();
-        assert_eq!(left.kind(), io::ErrorKind::UnexpectedEof);
     }
 
     #[test]
