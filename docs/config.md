@@ -7,7 +7,7 @@ Rannoch's settings and legion's are in the same file. Each crate reads its own s
 ```toml
 [legion]
 db = "/Users/you/legion/legion.db"
-pa = "edi"    # the name this team's PA chose
+pa = "edi"
 mesh = false
 
 [store]
@@ -27,7 +27,7 @@ synchronous = "full"
 | Key | What it is | Default |
 |---|---|---|
 | `db` | Where the database file is, as a full path. | `.legion/legion.db` in your home folder |
-| `pa` | The name of the team's PA, the agent that connects and prunes the record and brings conflicts to the operators. | The machine's name, until the PA chooses its own |
+| `pa` | The name of the team's PA, the agent that connects and prunes the record and brings conflicts to the operators. | The machine's name |
 | `mesh` | Whether this machine shares the team's memory with the team's other machines: `true` or `false`. | `false` |
 
 ## Defaults
