@@ -13,6 +13,7 @@
 //! # Ok::<(), legion_config::Error>(())
 //! ```
 
+mod agent;
 mod legion;
 
 use std::collections::HashSet;
@@ -23,6 +24,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use toml_edit::{DocumentMut, Item, Table};
 
+pub use agent::{Agent, agents};
 pub use legion::Legion;
 
 /// Why the config could not be gathered or written.

@@ -1,6 +1,8 @@
 # The config file
 
-Legion has one config file, `.legion/legion.toml` in your home folder. Legion loads it once, before anything else starts, with `rannoch_settings::load`. A change takes effect at the next restart.
+Legion has one config file, `.legion/legion.toml` in your home folder. It is all legion needs to start: the database is opened after. With no config file, legion only runs `legion init`.
+
+The file is loaded once, with `rannoch_settings::load`. A change takes effect at the next restart.
 
 Rannoch's settings and legion's are in the same file. Each crate reads its own section.
 
@@ -12,6 +14,10 @@ mesh = false
 
 [store]
 synchronous = "full"
+
+[[agent]]
+name = "kessel"
+folder = "/Users/you/projects/kessel"
 ```
 
 ## Rannoch's sections
@@ -30,9 +36,13 @@ synchronous = "full"
 | `pa` | The name of the team's PA, the agent that connects and prunes the record and brings conflicts to the operators. | The machine's name |
 | `mesh` | Whether this machine shares the team's memory with the team's other machines: `true` or `false`. | `false` |
 
+## Agents
+
+Each `[[agent]]` is an agent this machine runs: its `name`, and the `folder` it works in, as a full path. An entry without both empties the whole list, and nothing reports it.
+
 ## Defaults
 
-Anything left out takes the default in the code: legion's for `[legion]`, rannoch's for its own sections. With no file at all, everything does.
+Anything left out takes the default in the code: legion's for `[legion]`, rannoch's for its own sections.
 
 A section with a value that cannot be read, such as `mesh = "sometimes"`, takes all of its defaults, and nothing reports it. A file that is not valid TOML stops legion from starting.
 
