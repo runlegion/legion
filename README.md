@@ -6,7 +6,7 @@ An agent today starts each session knowing nothing, and has to remember to ask. 
 
 ## Status
 
-This is the `next` branch, the home of 0.5. It is being designed. Nothing here runs yet, and it has no crates. The released version is on `main`.
+This is the `next` branch, the home of 0.5. It is being designed. There is no `legion` program here yet. The released version is on `main`.
 
 ## What it is built on
 
@@ -21,6 +21,12 @@ Legion is an app on [rannoch](https://github.com/runlegion/rannoch), at v0.4.3. 
 | The settings file | `rannoch-settings` |
 
 Legion adds what only legion knows: what the team's knowledge is made of, what joins it, and who may see it.
+
+## Crates
+
+| Crate | What it does |
+|---|---|
+| `legion-config` | The config file, made of sections that each crate brings |
 
 ## Docs
 

@@ -1,6 +1,8 @@
 # The config file
 
-Legion has one config file, in TOML. Legion loads it once, before anything else starts, with `rannoch_settings::load`. A change takes effect at the next restart.
+Legion has one config file, `.legion/legion.toml` in your home folder. It is all legion needs to start: the database is opened after. With no config file, legion only runs `legion init`.
+
+The file is loaded once, with `rannoch_settings::load`. A change takes effect at the next restart.
 
 Rannoch's settings and legion's are in the same file. Each crate reads its own section.
 
@@ -12,6 +14,10 @@ mesh = false
 
 [store]
 synchronous = "full"
+
+[[agent]]
+name = "kessel"
+folder = "/Users/you/projects/kessel"
 ```
 
 ## Rannoch's sections
@@ -30,14 +36,46 @@ synchronous = "full"
 | `pa` | The name of the team's PA, the agent that connects and prunes the record and brings conflicts to the operators. | The machine's name |
 | `mesh` | Whether this machine shares the team's memory with the team's other machines: `true` or `false`. | `false` |
 
+## Agents
+
+Each `[[agent]]` is an agent this machine runs: its `name`, and the `folder` it works in, as a full path. An entry needs both.
+
 ## Defaults
 
-Anything left out takes the default in the code: legion's for `[legion]`, rannoch's for its own sections. With no file at all, everything does.
+Anything left out takes the default in the code: legion's for `[legion]`, rannoch's for its own sections. Who may see a memory is never a setting.
 
-A section with a value that cannot be read, such as `mesh = "yes"`, takes all of its defaults, and nothing reports it. A file that is not valid TOML stops legion from starting.
+## Checking it
 
-Who may see a memory is never a setting.
+Legion checks the file before it starts. A wrong value, a misspelled setting or section, an agent with no folder, or a file that is not valid TOML stops it, and it says which line is wrong:
 
-## Not decided
+```
+line 5 of the config file, in `agent`: missing field `folder`
+```
 
-- What the file is called, and where it lives. It has to be a fixed place, because the file is what says where the database is.
+What is inside rannoch's own sections is not checked. One with a value that cannot be read takes all of its defaults, and nothing reports it.
+
+## Writing it
+
+Only a changed setting is written, so one that nobody changed follows the default in the code when that improves. The rest of the file is left alone, comments included. When the file does not say how the store saves, `synchronous = "full"` is written.
+
+## Adding settings to a crate
+
+Each crate brings its own section. No other crate reads it.
+
+1. Write a type for the settings, and give it `Default`, `Serialize` and `Deserialize` with `#[serde(default, deny_unknown_fields)]`, so that a misspelled setting is caught.
+2. Write a `questions.toml` beside the code:
+
+   ```toml
+   name = "watch"
+
+   [[question]]
+   key = "wake"
+   show = "Wake agents"
+   ask = "Should legion wake agents when they have mail?"
+   ```
+
+   `name` is what a person calls these settings. `show` puts one in the summary, so give it only to a setting that people care about. `path = true` marks a path. The kind of question comes from the setting: text, or yes and no.
+3. Implement `legion_config::Settings`: the section's name and the questions. The crate then reads its settings with `read()`.
+4. Add `Part::of::<TheType>()` to the program's list.
+
+Two crates with the same section, or a question that fits no setting, are refused when the parts are gathered.
