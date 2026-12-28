@@ -27,6 +27,7 @@ Legion adds what only legion knows: what the team's knowledge is made of, what j
 | Crate | What it does |
 |---|---|
 | `legion-config` | The config file, made of sections that each crate brings |
+| `legion-init` | Asks a person for the settings |
 
 ## Docs
 

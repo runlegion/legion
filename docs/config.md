@@ -54,9 +54,22 @@ line 5 of the config file, in `agent`: missing field `folder`
 
 What is inside rannoch's own sections is not checked. One with a value that cannot be read takes all of its defaults, and nothing reports it.
 
-## Writing it
+## Setting it up
+
+`legion init` will show the settings people care about and ask one question:
+
+```
+PA          puck
+Database    /Users/you/.legion/legion.db
+Mesh        no
+Use defaults? [yes]
+```
+
+Enter takes them. A person who says no is asked, crate by crate, which settings to change. Once anything has been changed, the question is "Keep these?" instead.
 
 Only a changed setting is written, so one that nobody changed follows the default in the code when that improves. The rest of the file is left alone, comments included. When the file does not say how the store saves, `synchronous = "full"` is written.
+
+The `legion` program that will run this does not exist yet.
 
 ## Adding settings to a crate
 
