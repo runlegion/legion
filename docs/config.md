@@ -1,6 +1,6 @@
 # The config file
 
-Legion has one config file, in TOML. Legion loads it once, before anything else starts, with `rannoch_settings::load`. A change takes effect at the next restart.
+Legion has one config file, `.legion/legion.toml` in your home folder. Legion loads it once, before anything else starts, with `rannoch_settings::load`. A change takes effect at the next restart.
 
 Rannoch's settings and legion's are in the same file. Each crate reads its own section.
 
@@ -38,6 +38,28 @@ A section with a value that cannot be read, such as `mesh = "yes"`, takes all of
 
 Who may see a memory is never a setting.
 
-## Not decided
+## Writing it
 
-- What the file is called, and where it lives. It has to be a fixed place, because the file is what says where the database is.
+Only a changed setting is written, so one that nobody changed follows the default in the code when that improves. The rest of the file is left alone, comments included. When the file does not say how the store saves, `synchronous = "full"` is written.
+
+## Adding settings to a crate
+
+Each crate brings its own section. No other crate reads it.
+
+1. Write a type for the settings, and give it `Default`, `Serialize` and `Deserialize` with `#[serde(default)]`.
+2. Write a `questions.toml` beside the code:
+
+   ```toml
+   name = "watch"
+
+   [[question]]
+   key = "wake"
+   show = "Wake agents"
+   ask = "Should legion wake agents when they have mail?"
+   ```
+
+   `name` is what a person calls these settings. `show` puts one in the summary, so give it only to a setting that people care about. `path = true` marks a path. The kind of question comes from the setting: text, or yes and no.
+3. Implement `legion_config::Settings`: the section's name and the questions. The crate then reads its settings with `read()`.
+4. Add `Part::of::<TheType>()` to the program's list.
+
+Two crates with the same section, or a question that fits no setting, are refused when the parts are gathered.
