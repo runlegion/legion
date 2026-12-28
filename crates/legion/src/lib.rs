@@ -1,6 +1,7 @@
 //! What the `legion` program does: `legion start` and `legion init`.
 
 use std::ffi::OsString;
+use std::fs::{self, File, TryLockError};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,6 +18,9 @@ pub enum Error {
     /// There is no config file, and no person to ask.
     #[error("legion has not been set up on this machine: run `legion init` first")]
     NotSetUp,
+    /// Another legion runs on this machine.
+    #[error("legion is already running")]
+    Running,
     /// The config could not be gathered, checked or written.
     #[error(transparent)]
     Config(#[from] legion_config::Error),
@@ -55,7 +59,7 @@ pub fn run(parts: &[Part], args: impl IntoIterator<Item = OsString>) -> Result<(
         init(parts, &file, None)?;
         load(&file, parts)?;
     }
-    start(parts)
+    start(parts, &file)
 }
 
 /// The commands. `init` has one flag for each question in `config`.
@@ -96,7 +100,7 @@ fn init(parts: &[Part], file: &Path, flags: Option<&ArgMatches>) -> Result<(), E
     let mut changes = flags.map_or(Ok(Vec::new()), |flags| passed(&config, flags))?;
 
     let mut out = io::stdout();
-    let db = database(&changes);
+    let db = moved(&changes).unwrap_or_else(|| Legion::read().db);
     if db.try_exists()? {
         writeln!(
             out,
@@ -112,6 +116,11 @@ fn init(parts: &[Part], file: &Path, flags: Option<&ArgMatches>) -> Result<(), E
     }
     if flags.is_none() && io::stdin().is_terminal() {
         changes = legion_init::ask(&config, &mut io::stdin().lock(), &mut out)?;
+    }
+    // Only a new place gets its folder. One that was there before and is gone may be a drive that
+    // is not plugged in.
+    if let Some(folder) = moved(&changes).as_deref().and_then(Path::parent) {
+        fs::create_dir_all(folder)?;
     }
     Ok(config.write(file, &changes)?)
 }
@@ -141,17 +150,24 @@ fn passed(config: &Config, flags: &ArgMatches) -> io::Result<Vec<Change>> {
     Ok(changes)
 }
 
-/// Where the database goes once `changes` are made.
-fn database(changes: &[Change]) -> PathBuf {
-    let moved = changes.iter().find_map(|change| match &change.to {
-        Value::Path(db) if change.section == Legion::SECTION && change.key == "db" => Some(db),
+/// The new place for the database, when `changes` give it one.
+fn moved(changes: &[Change]) -> Option<PathBuf> {
+    changes.iter().find_map(|change| match &change.to {
+        Value::Path(db) if change.section == Legion::SECTION && change.key == "db" => {
+            Some(db.into())
+        }
         _ => None,
-    });
-    moved.map_or_else(|| Legion::read().db, PathBuf::from)
+    })
 }
 
-/// Starts legion from the loaded config, then opens the database.
-fn start(parts: &[Part]) -> Result<(), Error> {
+/// Starts legion from the config loaded from `file`, then opens the database.
+fn start(parts: &[Part], file: &Path) -> Result<(), Error> {
+    // Held for as long as legion runs. The system lets go of it however legion ends.
+    let lock = File::create(file.with_extension("lock"))?;
+    lock.try_lock().map_err(|e| match e {
+        TryLockError::WouldBlock => Error::Running,
+        TryLockError::Error(e) => Error::Io(e),
+    })?;
     let mut out = io::stdout();
     writeln!(out, "Legion is running.")?;
     legion_init::show(&Config::gather(parts)?, &mut out)?;
@@ -214,6 +230,6 @@ mod tests {
         let changes = flags(&["--db", "team.db"]);
         let db = change("db", Value::Path(full.display().to_string()));
         assert_eq!(changes, [db]);
-        assert_eq!(database(&changes), full);
+        assert_eq!(moved(&changes), Some(full));
     }
 }

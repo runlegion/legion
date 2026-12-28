@@ -124,3 +124,21 @@ fn criterion_01a2be6f_2ce9_75e1_b888_c12b382249a1_a_person_makes_a_mistake_in_th
     // And the file is as the person left it
     assert_eq!(machine.config(), text);
 }
+
+#[test]
+fn criterion_01a2be9c_d7f0_7572_b318_2ddf65a6e667_legion_is_started_twice() {
+    // Given legion is running
+    let machine = Machine::with("");
+    let mut first = machine.agent(&["start"]);
+    first.says("The database is open.");
+
+    // When legion is started again
+    let mut second = machine.agent(&["start"]);
+
+    // Then the second stops and says that legion is already running
+    assert!(!second.ends());
+    assert!(second.said("legion is already running"), "{}", second.all());
+
+    // And the first is still running
+    assert!(first.is_running());
+}

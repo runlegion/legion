@@ -4,6 +4,8 @@ Legion has one config file, `.legion/legion.toml` in your home folder. It is all
 
 The file is loaded once, with `rannoch_settings::load`. A change takes effect at the next restart.
 
+One legion runs at a time. A second `legion start` stops and says that legion is already running.
+
 Rannoch's settings and legion's are in the same file. Each crate reads its own section.
 
 ```toml
@@ -70,7 +72,7 @@ Enter takes them. A person who says no is asked, crate by crate, which settings 
 
 Only a changed setting is written, so one that nobody changed follows the default in the code when that improves. The rest of the file is left alone, comments included. When the file does not say how the store saves, `synchronous = "full"` is written.
 
-A database that is already there is used as it is, and never overwritten.
+A database that is already there is used as it is, and never overwritten. When the folder for a new place does not exist, `legion init` makes it. `legion start` never does: if the folder is gone, perhaps with a drive that is not plugged in, it says that the database cannot be opened.
 
 An agent passes the settings it wants, with one flag for each question, and is asked nothing:
 

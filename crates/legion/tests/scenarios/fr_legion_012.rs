@@ -180,3 +180,21 @@ fn note(db: &Path, sql: &str) -> String {
     conn.query_row("SELECT note FROM kept", [], |row| row.get(0))
         .unwrap()
 }
+
+#[test]
+fn criterion_01a2be9c_d937_7d13_bac5_e054ef1c6824_the_database_goes_in_a_folder_that_does_not_exist()
+ {
+    // Given a machine where legion has never been set up
+    let machine = Machine::new();
+
+    // When an agent runs legion init and passes a place for the database in a folder that does
+    // not exist
+    let db = machine.home().join("team").join("memory").join("team.db");
+    let mut init = machine.agent(&["init", "--db", db.to_str().unwrap()]);
+    assert!(init.ends(), "{}", init.all());
+
+    // Then legion starts with its database in that place
+    let mut run = machine.agent(&["start"]);
+    run.runs_with(&default_pa(), &db, "no");
+    assert!(db.exists());
+}
