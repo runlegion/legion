@@ -6,6 +6,7 @@ use serde::Deserialize;
 
 /// One `[[agent]]` in the config file.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Agent {
     /// The agent's name.
     pub name: String,

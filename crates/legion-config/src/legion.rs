@@ -8,7 +8,7 @@ use crate::{Settings, home};
 
 /// The `[legion]` section. `docs/config.md` says what each setting is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Legion {
     /// Where the database file is.
     pub db: PathBuf,

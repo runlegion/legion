@@ -20,7 +20,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::{env, fmt, fs, io};
 
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IntoDeserializer};
 use serde::{Deserialize, Serialize};
 use toml_edit::{DocumentMut, Item, Table};
 
@@ -48,6 +48,16 @@ pub enum Error {
     /// The config file has a value where a section belongs. It is left as it was.
     #[error("`{0}` in the config file is not a section")]
     NotASection(String),
+    /// A value in the config file is wrong.
+    #[error("line {line} of the config file, in `{section}`: {problem}")]
+    Wrong {
+        /// The section it is in.
+        section: &'static str,
+        /// The line it is on.
+        line: usize,
+        /// What is wrong with it.
+        problem: String,
+    },
     /// The config file could not be read or written.
     #[error(transparent)]
     Io(#[from] io::Error),
@@ -74,6 +84,7 @@ pub struct Part {
     questions: &'static str,
     now: fn() -> Result<DocumentMut, toml_edit::ser::Error>,
     default: fn() -> Result<DocumentMut, toml_edit::ser::Error>,
+    fits: Fits,
 }
 
 impl Part {
@@ -85,6 +96,7 @@ impl Part {
             questions: T::QUESTIONS,
             now: || toml_edit::ser::to_document(&T::read()),
             default: || toml_edit::ser::to_document(&T::default()),
+            fits: fits::<T>,
         }
     }
 }
@@ -274,6 +286,58 @@ impl Config {
     }
 }
 
+/// Checks the config file at `file` before legion starts: that it is TOML, and that each part's
+/// section and the agents read as what they are. A section left out is right. Rannoch's own
+/// sections are not checked.
+///
+/// # Errors
+///
+/// The first thing wrong, with its line.
+pub fn check(file: &Path, parts: &[Part]) -> Result<(), Error> {
+    let text = fs::read_to_string(file)?;
+    let doc = toml_edit::Document::parse(text.as_str())?;
+    for part in parts {
+        if let Some(item) = doc.get(part.section) {
+            fit(&text, part.section, item, part.fits)?;
+        }
+    }
+    match doc.get("agent") {
+        Some(Item::ArrayOfTables(agents)) => {
+            for agent in agents {
+                fit(&text, "agent", &Item::Table(agent.clone()), fits::<Agent>)?;
+            }
+        }
+        Some(item) => fit(&text, "agent", item, fits::<Vec<Agent>>)?,
+        None => {}
+    }
+    Ok(())
+}
+
+/// Checks one `item` of `section`, and names the line in `text` that is wrong.
+fn fit(text: &str, section: &'static str, item: &Item, fits: Fits) -> Result<(), Error> {
+    let start = item.span().map_or(0, |span| span.start);
+    let value = item
+        .clone()
+        .into_value()
+        .map_err(|_| Error::NotASection(section.to_owned()))?;
+    fits(value).map_err(|e| {
+        let at = e.span().map_or(start, |span| span.start);
+        Error::Wrong {
+            section,
+            line: text[..at].matches('\n').count() + 1,
+            problem: e.message().to_owned(),
+        }
+    })
+}
+
+/// Whether a value reads as what it should be.
+type Fits = fn(toml_edit::Value) -> Result<(), toml_edit::de::Error>;
+
+/// Whether `value` reads as a `T`.
+fn fits<T: DeserializeOwned>(value: toml_edit::Value) -> Result<(), toml_edit::de::Error> {
+    T::deserialize(value.into_deserializer()).map(drop)
+}
+
 /// Where the config file is: `.legion/legion.toml` in the home folder.
 #[must_use]
 pub fn file() -> PathBuf {
@@ -434,6 +498,47 @@ mod tests {
         let (done, after) = written(Some(before), &[jarvis()]);
         done.unwrap();
         assert_eq!(after, before.replace("puck", "jarvis"));
+    }
+
+    fn checked(text: &str) -> Result<(), String> {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("legion.toml");
+        fs::write(&file, text).unwrap();
+        check(&file, &[Part::of::<Legion>()]).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn a_setting_left_out_passes_the_check() {
+        checked("[legion]\npa = \"puck\"\n").unwrap();
+        checked("").unwrap();
+    }
+
+    #[test]
+    fn a_wrong_value_is_named_with_its_line() {
+        let wrong = checked("[legion]\npa = \"puck\"\nmesh = \"sometimes\"\n").unwrap_err();
+        assert!(
+            wrong.starts_with("line 3 of the config file, in `legion`"),
+            "{wrong}"
+        );
+    }
+
+    #[test]
+    fn a_misspelled_setting_is_named_with_its_line() {
+        let wrong = checked("[legion]\n\nmehs = true\n").unwrap_err();
+        assert!(
+            wrong.starts_with("line 3 ") && wrong.contains("mehs"),
+            "{wrong}"
+        );
+    }
+
+    #[test]
+    fn an_agent_with_no_folder_is_named_with_its_line() {
+        let text = "[[agent]]\nname = \"a\"\nfolder = \"/a\"\n\n[[agent]]\nname = \"b\"\n";
+        let wrong = checked(text).unwrap_err();
+        assert!(
+            wrong.starts_with("line 5 ") && wrong.contains("folder"),
+            "{wrong}"
+        );
     }
 
     #[test]
