@@ -52,7 +52,7 @@ pub enum Error {
     #[error("line {line} of the config file, in `{section}`: {problem}")]
     Wrong {
         /// The section it is in.
-        section: &'static str,
+        section: String,
         /// The line it is on.
         line: usize,
         /// What is wrong with it.
@@ -286,16 +286,30 @@ impl Config {
     }
 }
 
-/// Checks the config file at `file` before legion starts: that it is TOML, and that each part's
-/// section and the agents read as what they are. A section left out is right. Rannoch's own
-/// sections are not checked.
+/// Rannoch's sections, as its README lists them.
+const RANNOCH: &[&str] = &["store", "queue", "lane", "flow", "graph", "events-log"];
+
+/// Checks the config file at `file` before legion starts: that it is TOML, that every section is
+/// one legion or rannoch has, and that each part's section and the agents read as what they are.
+/// A section left out is right. What is inside rannoch's own sections is not checked.
 ///
 /// # Errors
 ///
-/// The first thing wrong, with its line.
+/// One thing that is wrong, with its line.
 pub fn check(file: &Path, parts: &[Part]) -> Result<(), Error> {
     let text = fs::read_to_string(file)?;
     let doc = toml_edit::Document::parse(text.as_str())?;
+    for (name, _) in doc.iter() {
+        let ours = name == "agent" || parts.iter().any(|part| part.section == name);
+        if !ours && !RANNOCH.contains(&name) {
+            let key = doc.get_key_value(name).and_then(|(key, _)| key.span());
+            return Err(Error::Wrong {
+                section: name.to_owned(),
+                line: line(&text, key.map_or(0, |span| span.start)),
+                problem: "there is no such section".to_owned(),
+            });
+        }
+    }
     for part in parts {
         if let Some(item) = doc.get(part.section) {
             fit(&text, part.section, item, part.fits)?;
@@ -314,7 +328,7 @@ pub fn check(file: &Path, parts: &[Part]) -> Result<(), Error> {
 }
 
 /// Checks one `item` of `section`, and names the line in `text` that is wrong.
-fn fit(text: &str, section: &'static str, item: &Item, fits: Fits) -> Result<(), Error> {
+fn fit(text: &str, section: &str, item: &Item, fits: Fits) -> Result<(), Error> {
     let start = item.span().map_or(0, |span| span.start);
     let value = item
         .clone()
@@ -323,11 +337,16 @@ fn fit(text: &str, section: &'static str, item: &Item, fits: Fits) -> Result<(),
     fits(value).map_err(|e| {
         let at = e.span().map_or(start, |span| span.start);
         Error::Wrong {
-            section,
-            line: text[..at].matches('\n').count() + 1,
+            section: section.to_owned(),
+            line: line(text, at),
             problem: e.message().to_owned(),
         }
     })
+}
+
+/// The line of `text` that the byte `at` is on.
+fn line(text: &str, at: usize) -> usize {
+    text[..at].matches('\n').count() + 1
 }
 
 /// Whether a value reads as what it should be.
@@ -529,6 +548,20 @@ mod tests {
             wrong.starts_with("line 3 ") && wrong.contains("mehs"),
             "{wrong}"
         );
+    }
+
+    #[test]
+    fn a_misspelled_section_is_named_with_its_line() {
+        let wrong = checked("[store]\nsynchronous = \"full\"\n\n[[agents]]\n").unwrap_err();
+        assert!(
+            wrong.starts_with("line 4 of the config file, in `agents`"),
+            "{wrong}"
+        );
+    }
+
+    #[test]
+    fn an_agent_in_single_brackets_is_refused() {
+        checked("[agent]\nname = \"a\"\nfolder = \"/a\"\n").unwrap_err();
     }
 
     #[test]

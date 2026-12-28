@@ -46,13 +46,13 @@ Anything left out takes the default in the code: legion's for `[legion]`, rannoc
 
 ## Checking it
 
-Legion checks the file before it starts. A wrong value, a misspelled setting, an agent with no folder, or a file that is not valid TOML stops it, and it says which line is wrong:
+Legion checks the file before it starts. A wrong value, a misspelled setting or section, an agent with no folder, or a file that is not valid TOML stops it, and it says which line is wrong:
 
 ```
 line 5 of the config file, in `agent`: missing field `folder`
 ```
 
-Rannoch's own sections are not checked. One with a value that cannot be read takes all of its defaults, and nothing reports it.
+What is inside rannoch's own sections is not checked. One with a value that cannot be read takes all of its defaults, and nothing reports it.
 
 ## Writing it
 
