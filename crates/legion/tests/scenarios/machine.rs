@@ -17,6 +17,9 @@ use crate::two_crates;
 /// How long legion has to say what a scenario waits for.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// How long legion has to end, before it counts as one that goes on running.
+const GOING: Duration = Duration::from_millis(500);
+
 /// The built program.
 const LEGION: &str = env!("CARGO_BIN_EXE_legion");
 
@@ -159,9 +162,9 @@ impl Run {
         }
     }
 
-    /// Takes in what legion says next.
-    fn hear(&mut self) -> Result<(), RecvTimeoutError> {
-        self.seen.extend(self.output.recv_timeout(PATIENCE)?);
+    /// Takes in what legion says next, within `wait`.
+    fn hear(&mut self, wait: Duration) -> Result<(), RecvTimeoutError> {
+        self.seen.extend(self.output.recv_timeout(wait)?);
         // A Windows terminal asks this first, and shows nothing until it is answered.
         let asked = self.seen.windows(4).filter(|b| b == b"\x1b[6n").count();
         if let Some((keys, _)) = &mut self.terminal {
@@ -184,7 +187,7 @@ impl Run {
     #[track_caller]
     pub(crate) fn says(&mut self, text: &str) {
         while !self.said(text) {
-            if let Err(e) = self.hear() {
+            if let Err(e) = self.hear(PATIENCE) {
                 panic!("legion did not say {text:?}: {e}\n{}", self.all());
             }
         }
@@ -204,12 +207,13 @@ impl Run {
         let well = self.child.wait().unwrap().success();
         // A Windows terminal ends when it is let go.
         self.terminal = None;
-        while self.hear().is_ok() {}
+        while self.hear(PATIENCE).is_ok() {}
         well
     }
 
-    /// Whether legion is still running.
+    /// Whether legion goes on running, once it has had time to end.
     pub(crate) fn is_running(&mut self) -> bool {
+        while self.hear(GOING).is_ok() {}
         self.child.try_wait().unwrap().is_none()
     }
 
@@ -222,9 +226,16 @@ impl Run {
     #[track_caller]
     pub(crate) fn runs_with(&mut self, pa: &str, db: &Path, mesh: &str) {
         self.says("The database is open.");
-        self.says(&format!("PA {pa}"));
-        self.says(&format!("Database {}", db.display()));
-        self.says(&format!("Mesh {mesh}"));
+        // What legion init showed, in the same run, comes before this line.
+        let all = self.all();
+        let (_, running) = all.split_once("Legion is running.").unwrap();
+        for setting in [
+            format!("PA {pa}"),
+            format!("Database {}", db.display()),
+            format!("Mesh {mesh}"),
+        ] {
+            assert!(bare(running).contains(&bare(&setting)), "{setting}\n{all}");
+        }
         assert!(self.is_running());
     }
 }
