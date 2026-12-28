@@ -100,7 +100,7 @@ fn init(parts: &[Part], file: &Path, flags: Option<&ArgMatches>) -> Result<(), E
     let mut changes = flags.map_or(Ok(Vec::new()), |flags| passed(&config, flags))?;
 
     let mut out = io::stdout();
-    let db = moved(&changes).unwrap_or_else(|| Legion::read().db);
+    let db = database(&changes);
     if db.try_exists()? {
         writeln!(
             out,
@@ -117,9 +117,7 @@ fn init(parts: &[Part], file: &Path, flags: Option<&ArgMatches>) -> Result<(), E
     if flags.is_none() && io::stdin().is_terminal() {
         changes = legion_init::ask(&config, &mut io::stdin().lock(), &mut out)?;
     }
-    // Only a new place gets its folder. One that was there before and is gone may be a drive that
-    // is not plugged in.
-    if let Some(folder) = moved(&changes).as_deref().and_then(Path::parent) {
+    if let Some(folder) = database(&changes).parent() {
         fs::create_dir_all(folder)?;
     }
     Ok(config.write(file, &changes)?)
@@ -150,14 +148,13 @@ fn passed(config: &Config, flags: &ArgMatches) -> io::Result<Vec<Change>> {
     Ok(changes)
 }
 
-/// The new place for the database, when `changes` give it one.
-fn moved(changes: &[Change]) -> Option<PathBuf> {
-    changes.iter().find_map(|change| match &change.to {
-        Value::Path(db) if change.section == Legion::SECTION && change.key == "db" => {
-            Some(db.into())
-        }
+/// Where the database goes once `changes` are made.
+fn database(changes: &[Change]) -> PathBuf {
+    let moved = changes.iter().find_map(|change| match &change.to {
+        Value::Path(db) if change.section == Legion::SECTION && change.key == "db" => Some(db),
         _ => None,
-    })
+    });
+    moved.map_or_else(|| Legion::read().db, PathBuf::from)
 }
 
 /// Starts legion from the config loaded from `file`, then opens the database.
@@ -230,6 +227,6 @@ mod tests {
         let changes = flags(&["--db", "team.db"]);
         let db = change("db", Value::Path(full.display().to_string()));
         assert_eq!(changes, [db]);
-        assert_eq!(moved(&changes), Some(full));
+        assert_eq!(database(&changes), full);
     }
 }

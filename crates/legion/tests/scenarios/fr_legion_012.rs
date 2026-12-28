@@ -188,9 +188,14 @@ fn criterion_01a2be9c_d937_7d13_bac5_e054ef1c6824_the_database_goes_in_a_folder_
     let machine = Machine::new();
 
     // When an agent runs legion init and passes a place for the database in a folder that does
-    // not exist
+    // not exist, the second time for a place that is already set
     let db = machine.home().join("team").join("memory").join("team.db");
-    let mut init = machine.agent(&["init", "--db", db.to_str().unwrap()]);
+    for _ in 0..2 {
+        let mut init = machine.agent(&["init", "--db", db.to_str().unwrap()]);
+        assert!(init.ends(), "{}", init.all());
+        fs::remove_dir(db.parent().unwrap()).unwrap();
+    }
+    let mut init = machine.agent(&["init"]);
     assert!(init.ends(), "{}", init.all());
 
     // Then legion starts with its database in that place
