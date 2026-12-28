@@ -64,7 +64,11 @@ fn answer(
     Ok(match now {
         Value::Text(now) => Value::Text(line(input, out, ask, now)?),
         Value::Path(now) => {
-            let full = path::absolute(from_home(&line(input, out, ask, now)?))?;
+            let typed = line(input, out, ask, now)?;
+            if typed == *now {
+                return Ok(Value::Path(typed));
+            }
+            let full = path::absolute(from_home(&typed))?;
             let text = full.into_os_string().into_string();
             Value::Path(text.map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?)
         }
@@ -163,7 +167,19 @@ mod tests {
     #[test]
     fn a_typed_tilde_is_the_home_folder() {
         let home = env::home_dir().unwrap().join("team.db");
+        let change = Change {
+            section: "legion",
+            key: "db".into(),
+            to: Value::Path(home.display().to_string()),
+        };
         let changes = asked(&[Part::of::<Legion>()], "no\n\n~/team.db\n\n").unwrap();
-        assert_eq!(changes[0].to, Value::Path(home.display().to_string()));
+        assert_eq!(changes, [change]);
+    }
+
+    #[test]
+    fn enter_keeps_a_path_as_it_is_written() {
+        let now = Value::Path("/tmp/./team.db".into());
+        let kept = answer(&mut "\n".as_bytes(), &mut Vec::new(), "Where?", &now).unwrap();
+        assert_eq!(kept, now);
     }
 }
