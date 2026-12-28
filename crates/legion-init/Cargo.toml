@@ -1,0 +1,20 @@
+[package]
+name = "legion-init"
+description = "Asks a person for legion's settings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+legion-config = { path = "../legion-config" }
+
+[dev-dependencies]
+rannoch-settings.workspace = true
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
+
+[lints]
+workspace = true

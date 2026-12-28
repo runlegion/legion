@@ -98,6 +98,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "legion-init"
+version = "0.50.0"
+dependencies = [
+ "legion-config",
+ "rannoch-settings",
+ "serde",
+ "tempfile",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
