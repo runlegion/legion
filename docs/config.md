@@ -34,7 +34,7 @@ synchronous = "full"
 
 Anything left out takes the default in the code: legion's for `[legion]`, rannoch's for its own sections. With no file at all, everything does.
 
-A section with a value that cannot be read, such as `mesh = "yes"`, takes all of its defaults, and nothing reports it. A file that is not valid TOML stops legion from starting.
+A section with a value that cannot be read, such as `mesh = "sometimes"`, takes all of its defaults, and nothing reports it. A file that is not valid TOML stops legion from starting.
 
 Who may see a memory is never a setting.
 

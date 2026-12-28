@@ -302,12 +302,14 @@ fn section<'a>(doc: &'a mut DocumentMut, name: &str) -> Result<&'a mut Table, Er
         .ok_or_else(|| Error::NotASection(name.to_owned()))
 }
 
-/// Sets `key`, and keeps a comment written after the old value.
+/// Sets `key`. A value already there is replaced in place, so the comments around it stay.
 fn set(table: &mut Table, key: &str, mut to: toml_edit::Value) {
-    if let Some(old) = table.get(key).and_then(Item::as_value) {
+    if let Some(old) = table.get_mut(key).and_then(Item::as_value_mut) {
         *to.decor_mut() = old.decor().clone();
+        *old = to;
+    } else {
+        table.insert(key, Item::Value(to));
     }
-    table.insert(key, Item::Value(to));
 }
 
 #[cfg(test)]
@@ -324,6 +326,30 @@ mod tests {
         const SECTION: &'static str = "stray";
         const QUESTIONS: &'static str =
             "name = \"stray\"\nquestion = [{ key = \"off\", ask = \"Off?\" }]";
+    }
+
+    /// A crate whose question calls a yes or no a path.
+    #[derive(Default, Serialize, Deserialize)]
+    struct Mixed {
+        on: bool,
+    }
+
+    impl Settings for Mixed {
+        const SECTION: &'static str = "mixed";
+        const QUESTIONS: &'static str =
+            "name = \"mixed\"\nquestion = [{ key = \"on\", ask = \"On?\", path = true }]";
+    }
+
+    /// A crate with one yes or no.
+    #[derive(Default, Serialize, Deserialize)]
+    struct Watch {
+        on: bool,
+    }
+
+    impl Settings for Watch {
+        const SECTION: &'static str = "watch";
+        const QUESTIONS: &'static str =
+            "name = \"watch\"\nquestion = [{ key = \"on\", ask = \"On?\" }]";
     }
 
     fn written(before: Option<&str>, changes: &[Change]) -> (Result<(), Error>, String) {
@@ -343,6 +369,39 @@ mod tests {
             key: "pa".into(),
             to: Value::Text("jarvis".into()),
         }
+    }
+
+    #[test]
+    fn parts_join_in_order_with_the_values_they_hold() {
+        let config = Config::gather(&[Part::of::<Watch>(), Part::of::<Legion>()]).unwrap();
+        let sections: Vec<_> = config.groups().iter().map(|group| group.section).collect();
+        assert_eq!(sections, ["watch", "legion"]);
+        assert_eq!(config.groups()[0].questions[0].now, Value::YesNo(false));
+        assert!(matches!(
+            config.groups()[1].questions[1].now,
+            Value::Path(_)
+        ));
+        assert!(config.all_default());
+    }
+
+    #[test]
+    fn a_yes_or_no_cannot_be_asked_for_as_a_path() {
+        let gathered = Config::gather(&[Part::of::<Mixed>()]);
+        assert!(matches!(gathered, Err(Error::NoSetting(key, "mixed")) if key == "on"));
+    }
+
+    #[test]
+    fn a_yes_is_shown_as_yes_and_written_as_true() {
+        let yes = Value::YesNo(true);
+        assert_eq!(yes.to_string(), "yes");
+        let mesh = Change {
+            section: "legion",
+            key: "mesh".into(),
+            to: yes,
+        };
+        let (done, after) = written(None, &[mesh]);
+        done.unwrap();
+        assert!(after.contains("mesh = true"), "{after}");
     }
 
     #[test]
@@ -369,8 +428,7 @@ mod tests {
 
     #[test]
     fn a_change_touches_one_value_and_nothing_else() {
-        let before =
-            "# ours\n[legion]\npa = \"puck\" # for now\n\n[store]\nsynchronous = \"normal\"\n";
+        let before = "# ours\n[legion]\nmesh = false\n\n# its name\npa   = \"puck\" # for now\n\n[store]\nsynchronous = \"normal\"\n";
         let (done, after) = written(Some(before), &[jarvis()]);
         done.unwrap();
         assert_eq!(after, before.replace("puck", "jarvis"));
