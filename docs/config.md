@@ -38,15 +38,21 @@ folder = "/Users/you/projects/kessel"
 
 ## Agents
 
-Each `[[agent]]` is an agent this machine runs: its `name`, and the `folder` it works in, as a full path. An entry without both empties the whole list, and nothing reports it.
+Each `[[agent]]` is an agent this machine runs: its `name`, and the `folder` it works in, as a full path. An entry needs both.
 
 ## Defaults
 
-Anything left out takes the default in the code: legion's for `[legion]`, rannoch's for its own sections.
+Anything left out takes the default in the code: legion's for `[legion]`, rannoch's for its own sections. Who may see a memory is never a setting.
 
-A section with a value that cannot be read, such as `mesh = "sometimes"`, takes all of its defaults, and nothing reports it. A file that is not valid TOML stops legion from starting.
+## Checking it
 
-Who may see a memory is never a setting.
+Legion checks the file before it starts. A wrong value, a misspelled setting, an agent with no folder, or a file that is not valid TOML stops it, and it says which line is wrong:
+
+```
+line 5 of the config file, in `agent`: missing field `folder`
+```
+
+Rannoch's own sections are not checked. One with a value that cannot be read takes all of its defaults, and nothing reports it.
 
 ## Setting it up
 
@@ -69,7 +75,7 @@ The `legion` program that will run this does not exist yet.
 
 Each crate brings its own section. No other crate reads it.
 
-1. Write a type for the settings, and give it `Default`, `Serialize` and `Deserialize` with `#[serde(default)]`.
+1. Write a type for the settings, and give it `Default`, `Serialize` and `Deserialize` with `#[serde(default, deny_unknown_fields)]`, so that a misspelled setting is caught.
 2. Write a `questions.toml` beside the code:
 
    ```toml
