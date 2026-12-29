@@ -15,9 +15,3 @@ path = true
 key = "mesh"
 show = "Mesh"
 ask = "Share memory with other machines on your team?"
-
-# Rannoch's default can lose the latest saves in a power cut.
-[[when-missing]]
-section = "store"
-key = "synchronous"
-value = "full"
