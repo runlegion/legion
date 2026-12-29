@@ -65,8 +65,8 @@ append_block() {
 }
 
 # legion_boot_fetch_checkpoint -- last checkpoint reflection. The
-# /checkpoint command and the precompact safety-net both write
-# domain=checkpoint; freshest wins. Transitional fallback: before the
+# /checkpoint command writes domain=checkpoint; freshest wins. After compaction
+# and /clear, recover-checkpoint.sh restores the full text (#1560). Transitional fallback: before the
 # snooze->checkpoint rename (#568), the deliberate session summary lived in
 # domain=snooze. Surface a legacy snooze reflection only when no checkpoint
 # exists yet, so the first session after upgrade does not lose its anchor.
@@ -155,7 +155,7 @@ boot_section_checkpoint() {
   if [ -z "$out" ]; then
     # main's post-compact.sh printed a literal "(no checkpoint found)" here.
     # append_block skips empty sections, so consolidating without this left
-    # post-compact's ACTION REQUIRED footer instructing the agent to "check
+    # post-compact's old ACTION REQUIRED footer instructing the agent to "check
     # the checkpoint reflection" with nothing above it and no signal that the
     # absence was real rather than a fetch failure -- the ambiguous-silence
     # failure mode. Emitted on both paths, since a per-caller placeholder is

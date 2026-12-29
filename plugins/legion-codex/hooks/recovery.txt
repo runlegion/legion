@@ -1,0 +1,4 @@
+1. Recover the assigned task, constraints, decisions and next action from the checkpoint.
+2. Trust git over the checkpoint and the summary for what is committed or merged; do not redo merged work. Git does not decide what the specification requires, so verify the assignment and specification revision.
+3. If the checkpoint is missing or conflicts with the assignment, ask before editing.
+4. Resume within the original authority. Builders must leave specifications and acceptance criteria unchanged, run Legion recall and sym, and escalate conflicts to the caller.

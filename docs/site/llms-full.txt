@@ -1366,34 +1366,35 @@ SESSIONSTART / STARTUP (two hooks fire sequentially):
        line, "Nothing to act on here unless you learn something new. If you
        do, reflect it.", before the agent answers.
 
-SESSIONSTART / COMPACT:
+SESSIONSTART / COMPACT AND CLEAR:
+
+    recover-checkpoint.sh (timeout 15s):
+       Fires after context compaction and after /clear:
+       - Restores the newest domain=checkpoint reflection in full, skipping
+         old [COMPACT CHECKPOINT] transcript fragments
+       - Lists what to do next: recover the task, trust git for what is
+         committed or merged, leave specifications unchanged
+       - Its own hook because Claude Code caps each hook's output at 10,000
+         characters; a checkpoint over 8,000 is cut, with the command that
+         reads the rest
+       - Silent in an unregistered folder
 
     post-compact.sh (timeout 15s):
-       Fires after context compaction. Provides ground truth:
-       - [Legion] POST-COMPACTION RE-ORIENTATION header
+       Fires on the same events:
+       - [Legion] RE-ORIENTATION AFTER COMPACTION OR CLEAR header
        - git log --oneline -10 and git status --short
        - Current branch name
-       - Reads the unified domain=checkpoint anchor via
-         `legion recall --domain checkpoint --limit 1` (same read path as
-         SessionStart; no separate [COMPACT CHECKPOINT] domain).
        - Recalls branch-specific context if on feature branch
        - Calls emit_boot_core (hooks/lib/boot-sections.sh) -- the SAME
-         shared banner assembly session-start uses, so identity, operating
-         contract, pending replies, index, kanban, goal and budget survive
-         compaction (#879). legion surface is no longer called here.
+         shared banner assembly session-start uses (#879)
        - Checks unread bullpen count
-       - Action items: trust git over compaction summary, read checkpoint, resume
 
 PRECOMPACT:
 
     precompact.sh (timeout 10s):
-       - Reads transcript_path from hook input JSON
-       - Extracts last ~2000 chars of assistant text from transcript JSONL
-       - Stores via /checkpoint (unified checkpoint model): writes a structured
-         [CHECKPOINT] reflection on domain=checkpoint, tagged auto,precompact.
-         Read deterministically by both SessionStart and post-compact via one
-         resume-anchor read path. The old [COMPACT CHECKPOINT] domain no longer
-         exists.
+       - Blocks compaction and asks the operator to run /legion:checkpoint,
+         then /clear
+       - Writes nothing to memory: the agent writes the checkpoint
 
 STOP:
 

@@ -1,5 +1,7 @@
 #!/bin/bash
-# Legion post-compact hook: aggressive re-orientation after context compaction
+# Legion post-compact hook: aggressive re-orientation after context compaction,
+# and after /clear, which precompact.sh tells the operator to run once the
+# checkpoint is saved. Both leave the agent with no context but this output.
 # The compaction summary is STALE. This hook provides ground truth.
 #
 # The core banner (identity, operating contract, pending replies,
@@ -10,8 +12,8 @@
 # contract, pending replies, the work source, and the autonomy budget with
 # no error. What stays local to this hook is genuinely compact-specific:
 # the re-orientation preamble, git ground-truth, and branch-context recall
-# (all three are meaningless at cold boot), plus the unread-bullpen count
-# and the ACTION REQUIRED footer.
+# (all three are meaningless at cold boot), plus the unread-bullpen count.
+# The full checkpoint and the ACTION REQUIRED list are recover-checkpoint.sh's.
 
 # shellcheck source=lib/prelude.sh
 source "${CLAUDE_PLUGIN_ROOT:-}/hooks/lib/prelude.sh" 2>/dev/null || exit 0
@@ -36,12 +38,11 @@ if [ -z "$CWD" ]; then
   exit 0
 fi
 
-OUTPUT="[Legion] POST-COMPACTION RE-ORIENTATION
-IMPORTANT: You just compacted. The compaction summary may be stale or incomplete.
-The information below is your ground truth. Do NOT act on the compaction summary
-until you have read and processed everything here.
-
---- GIT STATE (what is actually committed) ---"
+OUTPUT="[Legion] RE-ORIENTATION AFTER COMPACTION OR CLEAR"
+if [ "$REPO" != unregistered ]; then
+  OUTPUT="$OUTPUT"$'\n'"The full last checkpoint and what to do next are in the separate LAST CHECKPOINT block."
+fi
+OUTPUT="$OUTPUT"$'\n\n'"--- GIT STATE (what is actually committed) ---"
 
 # Git state: what's actually done vs what the summary thinks
 GIT_LOG=$(cd "$CWD" && git log --oneline -10 2>/dev/null)
@@ -95,12 +96,12 @@ fi
 # index status, current work (#879). This is the same
 # emit_boot_core call session-start.sh makes -- the checkpoint reflection
 # that used to get its own "LEGION CHECKPOINT (stored before compaction)"
-# wrapper here now rides inside this block like every other session, and
-# the ACTION REQUIRED footer below still calls out checking it explicitly.
+# wrapper here now rides inside this block like every other session.
 # Guarded because the source above is deliberately non-fatal: if the lib is
-# missing the hook still emits git ground truth and the footer rather than
-# nothing at all.
-if command -v emit_boot_core >/dev/null 2>&1; then
+# missing the hook still emits git ground truth rather than nothing at all.
+# Skipped for `unregistered`: its records may be another project's, as in
+# recover-checkpoint.sh. The git state above still shows.
+if [ "$REPO" != unregistered ] && command -v emit_boot_core >/dev/null 2>&1; then
   CORE=$(emit_boot_core)
   if [ -n "$CORE" ]; then
     OUTPUT="$OUTPUT"$'\n\n'"$CORE"
@@ -112,12 +113,6 @@ BOARD_COUNT=$("$LEGION" bullpen --count --repo "$REPO" 2>>"$LOG")
 if [ -n "$BOARD_COUNT" ]; then
   OUTPUT="$OUTPUT"$'\n\n'"[Legion] ${BOARD_COUNT}. Run: legion bullpen --repo ${REPO}"
 fi
-
-OUTPUT="$OUTPUT"$'\n\n'"--- ACTION REQUIRED ---
-1. Read the git state above. That is what is ACTUALLY done.
-2. Compare with the compaction summary. If they conflict, trust git.
-3. Check the checkpoint reflection for what you were working on.
-4. THEN resume work."
 
 OUTPUT="$OUTPUT"$'\n\n'"[Legion] consult --context <problem> to search all agents | signal --to <agent> --verb question to ask directly | boost --id <id> when a reflection helps"
 

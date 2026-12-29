@@ -132,7 +132,7 @@ route's Decision stands (FR-CMD-010). The adapter is Claude-layer like the
 hooks it replaced, so the boundary above applies to it unchanged.
 
 The hooks deliberately absent from the table -- `session-start.sh`,
-`session-end.sh`, `post-compact.sh`, `post-edit-index.sh`,
+`session-end.sh`, `post-compact.sh`, `recover-checkpoint.sh`, `post-edit-index.sh`,
 `post-task-state.sh`, `identity-chain-load.sh`, `uncertainty-emit-on-task.sh`,
 `uncertainty-witness-on-completion.sh`, `setup-binary.sh`, `subagent-stop.sh`, and
 the `_legion-*.sh` sourced helpers -- refuse nothing at all. There is no verdict to record for a
@@ -160,7 +160,7 @@ work, or defeats a control the project relies on.
 | `pre-bash-ls.sh` | PreToolUse / Bash | **Retired (#1236)** -- replaced by `legion-cmd.sh` with policy rule `ls-structure-note` (family `ls`). Was: inject only -- never denies | ADVISORY by explicit design | Nothing, and nothing is needed: it nudges an `ls` of an indexed repo's tree toward `legion sym tree`/`sym list` and always allows the command. `ls` is not a lossless equivalent of `sym tree` (metadata, non-source files), so it injects rather than blocks; the cost of an escape is one injected paragraph or an uncounted listing (#976). |
 | `recall-first.sh` | PreToolUse / WebFetch, WebSearch | **Retired (#1236)** -- replaced by `legion-cmd.sh` with policy rules `webfetch-recall-first` and `websearch-recall-clamped`. Was: inject only -- never denies | ADVISORY | Nothing needed. |
 | `stop.sh` | Stop | block the session from stopping on Accepted or dead-delegated cards | Boundary **N/A** | Not tool-scoped. A Stop hook fires on the session lifecycle, so there is no child process to escape through. Its escape is the declared `LEGION_SKIP_STOP_BLOCK=1`, which does write a `telemetry record-bypass` row -- best-effort, suppressed when the binary or session id is missing (`stop.sh:76-85` `[CODE]`). |
-| `precompact.sh` | PreCompact | block auto-compaction with a reason addressed to the user, via a static `decision:block` heredoc (`precompact.sh:50-52` `[CODE]`) | Boundary **N/A** | Not tool-scoped, same as `stop.sh`. |
+| `precompact.sh` | PreCompact | block auto-compaction with a reason addressed to the user, via a static `decision:block` heredoc (`precompact.sh:8-10` `[CODE]`) | Boundary **N/A** | Not tool-scoped, same as `stop.sh`. |
 
 ### MUST-BE-TOTAL guards with no enforcing layer today
 
