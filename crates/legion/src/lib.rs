@@ -120,7 +120,7 @@ fn init(parts: &[Part], file: &Path, flags: Option<&ArgMatches>) -> Result<(), E
     if let Some(folder) = database(&changes).parent() {
         fs::create_dir_all(folder)?;
     }
-    Ok(config.write(file, &changes)?)
+    Ok(legion_config::write(file, &changes)?)
 }
 
 /// The settings that `flags` change.

@@ -238,34 +238,34 @@ impl Config {
     pub fn all_default(&self) -> bool {
         self.all_default
     }
+}
 
-    /// Writes `changes` into the config file at `file`, and makes the file when there is none. The
-    /// rest of the file is left as it is, so a setting nobody changed follows the default in the
-    /// code. With no changes, a file that is there is not touched.
-    ///
-    /// # Errors
-    ///
-    /// When the config file is not valid TOML, or cannot be read or written.
-    pub fn write(&self, file: &Path, changes: &[Change]) -> Result<(), Error> {
-        let before = match fs::read_to_string(file) {
-            Ok(_) if changes.is_empty() => return Ok(()),
-            Ok(text) => text,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e.into()),
+/// Writes `changes` into the config file at `file`, and makes the file when there is none. The
+/// rest of the file is left as it is, so a setting nobody changed follows the default in the
+/// code. With no changes, a file that is there is not touched.
+///
+/// # Errors
+///
+/// When the config file is not valid TOML, or cannot be read or written.
+pub fn write(file: &Path, changes: &[Change]) -> Result<(), Error> {
+    let before = match fs::read_to_string(file) {
+        Ok(_) if changes.is_empty() => return Ok(()),
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let mut doc: DocumentMut = before.parse()?;
+    for change in changes {
+        let to = match &change.to {
+            Value::Text(text) | Value::Path(text) => text.as_str().into(),
+            Value::YesNo(yes) => (*yes).into(),
         };
-        let mut doc: DocumentMut = before.parse()?;
-        for change in changes {
-            let to = match &change.to {
-                Value::Text(text) | Value::Path(text) => text.as_str().into(),
-                Value::YesNo(yes) => (*yes).into(),
-            };
-            set(section(&mut doc, change.section)?, &change.key, to);
-        }
-        if let Some(folder) = file.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        Ok(fs::write(file, ended_as(&before, doc.to_string()))?)
+        set(section(&mut doc, change.section)?, &change.key, to);
     }
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    Ok(fs::write(file, ended_as(&before, doc.to_string()))?)
 }
 
 /// Rannoch's sections, as its README lists them.
@@ -436,8 +436,7 @@ mod tests {
         if let Some(before) = before {
             fs::write(&file, before).unwrap();
         }
-        let config = Config::gather(&[Part::of::<Legion>()]).unwrap();
-        let done = config.write(&file, changes);
+        let done = write(&file, changes);
         (done, fs::read_to_string(&file).unwrap())
     }
 
