@@ -1,4 +1,4 @@
-# Generated from FR-LEGION-011 (revision 13). Do not hand-edit.
+# Generated from FR-LEGION-011 (revision 14). Do not hand-edit.
 Feature: Legion's settings are one file, and every setting has a default
 
   @criterion-01a2bdf6-281d-71a1-8120-9c08e5d9ca33
