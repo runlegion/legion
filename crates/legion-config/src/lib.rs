@@ -103,12 +103,10 @@ impl Part {
 
 /// A `questions.toml`.
 #[derive(Deserialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct File {
     name: String,
     question: Vec<Asked>,
-    #[serde(default)]
-    when_missing: Vec<Preset>,
 }
 
 /// One question in a `questions.toml`.
@@ -120,15 +118,6 @@ struct Asked {
     show: Option<String>,
     #[serde(default)]
     path: bool,
-}
-
-/// A value written without asking when the config file does not have it.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Preset {
-    section: String,
-    key: String,
-    value: String,
 }
 
 /// A setting's value.
@@ -191,7 +180,6 @@ pub struct Change {
 #[derive(Debug, Clone)]
 pub struct Config {
     groups: Vec<Group>,
-    presets: Vec<Preset>,
     all_default: bool,
 }
 
@@ -205,7 +193,6 @@ impl Config {
         let mut seen = HashSet::new();
         let mut config = Self {
             groups: Vec::new(),
-            presets: Vec::new(),
             all_default: true,
         };
         for part in parts {
@@ -236,7 +223,6 @@ impl Config {
                 name: file.name,
                 questions,
             });
-            config.presets.extend(file.when_missing);
         }
         Ok(config)
     }
@@ -252,39 +238,34 @@ impl Config {
     pub fn all_default(&self) -> bool {
         self.all_default
     }
+}
 
-    /// Writes `changes` into the config file at `file`, then each value set without asking that
-    /// the file does not have. The rest of the file is left as it is, so a setting nobody changed
-    /// follows the default in the code.
-    ///
-    /// # Errors
-    ///
-    /// When the config file is not valid TOML, or cannot be read or written.
-    pub fn write(&self, file: &Path, changes: &[Change]) -> Result<(), Error> {
-        let before = match fs::read_to_string(file) {
-            Ok(text) => text,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e.into()),
+/// Writes `changes` into the config file at `file`, and makes the file when there is none. The
+/// rest of the file is left as it is, so a setting nobody changed follows the default in the
+/// code. With no changes, a file that is there is not touched.
+///
+/// # Errors
+///
+/// When the config file is not valid TOML, or cannot be read or written.
+pub fn write(file: &Path, changes: &[Change]) -> Result<(), Error> {
+    let before = match fs::read_to_string(file) {
+        Ok(_) if changes.is_empty() => return Ok(()),
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let mut doc: DocumentMut = before.parse()?;
+    for change in changes {
+        let to = match &change.to {
+            Value::Text(text) | Value::Path(text) => text.as_str().into(),
+            Value::YesNo(yes) => (*yes).into(),
         };
-        let mut doc: DocumentMut = before.parse()?;
-        for change in changes {
-            let to = match &change.to {
-                Value::Text(text) | Value::Path(text) => text.as_str().into(),
-                Value::YesNo(yes) => (*yes).into(),
-            };
-            set(section(&mut doc, change.section)?, &change.key, to);
-        }
-        for preset in &self.presets {
-            let section = section(&mut doc, &preset.section)?;
-            if !section.contains_key(&preset.key) {
-                set(section, &preset.key, preset.value.as_str().into());
-            }
-        }
-        if let Some(folder) = file.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        Ok(fs::write(file, ended_as(&before, doc.to_string()))?)
+        set(section(&mut doc, change.section)?, &change.key, to);
     }
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    Ok(fs::write(file, ended_as(&before, doc.to_string()))?)
 }
 
 /// Rannoch's sections, as its README lists them.
@@ -455,8 +436,7 @@ mod tests {
         if let Some(before) = before {
             fs::write(&file, before).unwrap();
         }
-        let config = Config::gather(&[Part::of::<Legion>()]).unwrap();
-        let done = config.write(&file, changes);
+        let done = write(&file, changes);
         (done, fs::read_to_string(&file).unwrap())
     }
 
@@ -520,7 +500,7 @@ mod tests {
     fn defaults_are_not_written() {
         let (done, after) = written(None, &[]);
         done.unwrap();
-        assert_eq!(after, "[store]\nsynchronous = \"full\"\n");
+        assert_eq!(after, "");
     }
 
     #[test]
@@ -539,6 +519,14 @@ mod tests {
         let file = dir.path().join("legion.toml");
         fs::write(&file, text).unwrap();
         check(&file, &[Part::of::<Legion>()]).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn a_file_with_no_changes_is_not_touched() {
+        let before = "\u{feff}[legion]\r\npa = \"puck\"\nmesh = false";
+        let (done, after) = written(Some(before), &[]);
+        done.unwrap();
+        assert_eq!(after, before);
     }
 
     #[test]

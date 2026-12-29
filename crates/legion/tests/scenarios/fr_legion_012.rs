@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use rannoch_store::{Opened, Store};
+use rannoch_store::Opened;
 
 use crate::machine::{Machine, default_pa};
 
@@ -24,28 +24,12 @@ fn criterion_01a2bde5_ca31_7533_909e_e699fd4649fa_a_person_takes_the_defaults() 
     assert!(init.said("Mesh no"));
     assert_eq!(init.all().matches('?').count(), 1, "{}", init.all());
 
-    // And legion starts on the defaults, with a store that saves in full
+    // And legion starts on the defaults
     let mut run = machine.agent(&["start"]);
     run.runs_with(&default_pa(), &machine.db(), "no");
-    assert_eq!(synchronous(&machine), FULL);
 
     // And the config file holds none of the defaults they were shown
-    assert_eq!(machine.config(), "[store]\nsynchronous = \"full\"\n");
-}
-
-/// `SQLite`'s number for a commit that waits for the disk.
-const FULL: i64 = 2;
-
-/// How rannoch's store saves with this machine's config file. Each connection has its own, so
-/// it cannot be read from the running legion. This is the one test that loads the settings here:
-/// a process loads them once.
-fn synchronous(machine: &Machine) -> i64 {
-    rannoch_settings::load(&machine.file()).unwrap();
-    let _store = Store::new(machine.db(), rannoch_core::migrator());
-    Store::connection()
-        .unwrap()
-        .query_row("PRAGMA synchronous", [], |row| row.get(0))
-        .unwrap()
+    assert_eq!(machine.config(), "");
 }
 
 #[test]

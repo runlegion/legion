@@ -14,9 +14,6 @@ db = "/Users/you/legion/legion.db"
 pa = "edi"
 mesh = false
 
-[store]
-synchronous = "full"
-
 [[agent]]
 name = "kessel"
 folder = "/Users/you/projects/kessel"
@@ -24,11 +21,7 @@ folder = "/Users/you/projects/kessel"
 
 ## Rannoch's sections
 
-`[store]`, `[queue]`, `[lane.<name>]`, `[flow]`, `[graph]` and `[events-log]` belong to rannoch. [Its README](https://github.com/runlegion/rannoch/blob/v0.4.3/README.md#the-settings-file) lists their keys and defaults. This page gives only the values legion sets differently, and why.
-
-| Key | Legion's value | Why |
-|---|---|---|
-| `[store] synchronous` | `"full"` | Rannoch's default, `"normal"`, can lose the latest saves in a power cut. When legion says a memory is saved, it is saved. Each save waits for the disk. |
+`[store]`, `[queue]`, `[lane.<name>]`, `[flow]`, `[graph]` and `[events-log]` belong to rannoch. [Its README](https://github.com/runlegion/rannoch/blob/v0.4.3/README.md#the-settings-file) lists their keys and defaults. Legion sets none of them: how rannoch keeps what it is given is rannoch's.
 
 ## Legion's section
 
@@ -70,7 +63,7 @@ Use defaults? [yes]
 
 Enter takes them. A person who says no is asked, crate by crate, which settings to change. Once anything has been changed, the question is "Keep these?" instead.
 
-Only a changed setting is written, so one that nobody changed follows the default in the code when that improves. The rest of the file is left alone, comments and line ends included. When the file does not say how the store saves, `synchronous = "full"` is written.
+Only a changed setting is written, so one that nobody changed follows the default in the code when that improves. The rest of the file is left alone, comments and line ends included.
 
 A database that is already there is used as it is, and never overwritten. When the folder it goes in does not exist, `legion init` makes it. `legion start` never does: if the folder is gone, perhaps with a drive that is not plugged in, it says that the database cannot be opened.
 

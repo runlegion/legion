@@ -1,4 +1,4 @@
-# Generated from FR-LEGION-012 (revision 7). Do not hand-edit.
+# Generated from FR-LEGION-012 (revision 8). Do not hand-edit.
 Feature: A person or an agent sets legion up with legion init
 
   @criterion-01a2bde5-ca31-7533-909e-e699fd4649fa
@@ -6,7 +6,7 @@ Feature: A person or an agent sets legion up with legion init
     Given a machine where legion has never been set up
     When a person runs legion init and presses Enter
     Then they were shown the PA's name, where the database goes and whether memory is shared, and asked only whether to use the defaults
-    And legion starts on the defaults, with a store that saves in full
+    And legion starts on the defaults
     And the config file holds none of the defaults they were shown
 
   @criterion-01a2bde5-ca31-7533-909e-e6a3b8d1b4cd
