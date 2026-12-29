@@ -571,7 +571,8 @@ mod tests {
             wrong.starts_with("line 2 ") && wrong.contains("team.db"),
             "{wrong}"
         );
-        checked("[[agent]]\nname = \"a\"\nfolder = \"\"\n").unwrap_err();
+        let wrong = checked("[[agent]]\nname = \"a\"\nfolder = \"\"\n").unwrap_err();
+        assert!(wrong.starts_with("line 3 "), "{wrong}");
     }
 
     #[test]

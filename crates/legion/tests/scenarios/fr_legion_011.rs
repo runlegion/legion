@@ -1,6 +1,6 @@
 //! `fr_legion_011.feature`.
 
-use std::fs;
+use std::{env, fs};
 
 use crate::machine::{Machine, default_pa};
 
@@ -88,7 +88,11 @@ fn criterion_01a2bde5_c8d6_7352_9b34_16769c97bfa7_a_builder_adds_settings_to_a_c
 fn criterion_01a2be5d_bc12_7180_8774_0a58a512e263_legion_starts_when_its_database_cannot_be_opened()
 {
     // Given a config file that lists an agent, and a database that cannot be opened
-    let machine = Machine::with("[[agent]]\nname = \"kessel\"\nfolder = \"/kessel\"\n");
+    let folder = env::temp_dir();
+    let machine = Machine::with(&format!(
+        "[[agent]]\nname = \"kessel\"\nfolder = '{}'\n",
+        folder.display()
+    ));
     fs::create_dir(machine.db()).unwrap();
 
     // When legion starts
@@ -109,8 +113,12 @@ fn criterion_01a2be5d_bc12_7180_8774_0a58a512e263_legion_starts_when_its_databas
 #[test]
 fn criterion_01a2be6f_2ce9_75e1_b888_c12b382249a1_a_person_makes_a_mistake_in_the_config_file() {
     // Given a config file that lists several agents, one of them with no folder
-    let text = "[[agent]]\nname = \"kessel\"\nfolder = \"/kessel\"\n\n[[agent]]\nname = \"smugglr\"\n\n[[agent]]\nname = \"ledger\"\nfolder = \"/ledger\"\n";
-    let machine = Machine::with(text);
+    let folder = env::temp_dir();
+    let text = format!(
+        "[[agent]]\nname = \"kessel\"\nfolder = '{0}'\n\n[[agent]]\nname = \"smugglr\"\n\n[[agent]]\nname = \"ledger\"\nfolder = '{0}'\n",
+        folder.display()
+    );
+    let machine = Machine::with(&text);
 
     // When legion starts
     let mut run = machine.agent(&["start"]);

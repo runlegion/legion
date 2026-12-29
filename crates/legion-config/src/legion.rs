@@ -18,6 +18,7 @@ pub struct Legion {
     #[serde(deserialize_with = "name")]
     pub pa: String,
     /// Whether this machine shares the team's memory with the team's other machines.
+    #[serde(deserialize_with = "yes_or_no")]
     pub mesh: bool,
 }
 
@@ -59,6 +60,21 @@ fn name<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
     })
 }
 
+/// A yes or a no. A blank one is a setting left out.
+fn yes_or_no<'de, D: Deserializer<'de>>(from: D) -> Result<bool, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged, expecting = "expected true or false")]
+    enum Typed {
+        Is(bool),
+        Text(String),
+    }
+    match Typed::deserialize(from)? {
+        Typed::Is(yes) => Ok(yes),
+        Typed::Text(text) if text.trim().is_empty() => Ok(Legion::default().mesh),
+        Typed::Text(text) => Err(D::Error::custom(format!("`{text}` is not true or false"))),
+    }
+}
+
 /// The machine's name as a PA's name: `Puck.local` is `puck`.
 fn machine(host: &str) -> String {
     host.split('.').next().unwrap_or(host).to_lowercase()
@@ -70,7 +86,7 @@ mod tests {
 
     #[test]
     fn a_blank_setting_takes_its_default() {
-        let blank: Legion = toml_edit::de::from_str("db = \"\"\npa = \" \"").unwrap();
+        let blank: Legion = toml_edit::de::from_str("db = \"\"\npa = \" \"\nmesh = \"\"").unwrap();
         assert_eq!(blank, Legion::default());
     }
 
