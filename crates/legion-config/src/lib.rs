@@ -261,11 +261,12 @@ impl Config {
     ///
     /// When the config file is not valid TOML, or cannot be read or written.
     pub fn write(&self, file: &Path, changes: &[Change]) -> Result<(), Error> {
-        let mut doc: DocumentMut = match fs::read_to_string(file) {
-            Ok(text) => text.parse()?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => DocumentMut::new(),
+        let before = match fs::read_to_string(file) {
+            Ok(text) => text,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(e.into()),
         };
+        let mut doc: DocumentMut = before.parse()?;
         for change in changes {
             let to = match &change.to {
                 Value::Text(text) | Value::Path(text) => text.as_str().into(),
@@ -282,7 +283,7 @@ impl Config {
         if let Some(folder) = file.parent() {
             fs::create_dir_all(folder)?;
         }
-        Ok(fs::write(file, doc.to_string())?)
+        Ok(fs::write(file, ended_as(&before, doc.to_string()))?)
     }
 }
 
@@ -366,6 +367,17 @@ pub fn file() -> PathBuf {
 /// Legion's folder in the home folder.
 fn home() -> PathBuf {
     env::home_dir().unwrap_or_default().join(".legion")
+}
+
+/// `after`, with the line ends that `before` had. The TOML writer ends every line its own way.
+fn ended_as(before: &str, mut after: String) -> String {
+    if !before.is_empty() && !before.ends_with('\n') && after.ends_with('\n') {
+        after.pop();
+    }
+    if before.contains("\r\n") {
+        after = after.replace("\r\n", "\n").replace('\n', "\r\n");
+    }
+    after
 }
 
 /// The value `settings` holds for the setting `asked` is about.
@@ -519,11 +531,22 @@ mod tests {
         assert_eq!(after, before.replace("puck", "jarvis"));
     }
 
+    /// A full path on this system.
+    const ROOT: &str = if cfg!(windows) { "C:/a" } else { "/a" };
+
     fn checked(text: &str) -> Result<(), String> {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("legion.toml");
         fs::write(&file, text).unwrap();
         check(&file, &[Part::of::<Legion>()]).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn the_file_keeps_its_line_ends() {
+        let before = "[legion]\r\npa = \"puck\"\r\n\r\n[store]\r\nsynchronous = \"full\"";
+        let (done, after) = written(Some(before), &[jarvis()]);
+        done.unwrap();
+        assert_eq!(after, before.replace("puck", "jarvis"));
     }
 
     #[test]
@@ -539,6 +562,22 @@ mod tests {
             wrong.starts_with("line 3 of the config file, in `legion`"),
             "{wrong}"
         );
+    }
+
+    #[test]
+    fn a_path_that_is_not_full_is_named_with_its_line() {
+        let wrong = checked("[legion]\ndb = \"team.db\"\n").unwrap_err();
+        assert!(
+            wrong.starts_with("line 2 ") && wrong.contains("team.db"),
+            "{wrong}"
+        );
+        let wrong = checked("[[agent]]\nname = \"a\"\nfolder = \"\"\n").unwrap_err();
+        assert!(wrong.starts_with("line 3 "), "{wrong}");
+    }
+
+    #[test]
+    fn an_agent_with_a_blank_name_is_refused() {
+        checked(&format!("[[agent]]\nname = \" \"\nfolder = \"{ROOT}\"\n")).unwrap_err();
     }
 
     #[test]
@@ -561,13 +600,14 @@ mod tests {
 
     #[test]
     fn an_agent_in_single_brackets_is_refused() {
-        checked("[agent]\nname = \"a\"\nfolder = \"/a\"\n").unwrap_err();
+        checked(&format!("[agent]\nname = \"a\"\nfolder = \"{ROOT}\"\n")).unwrap_err();
     }
 
     #[test]
     fn an_agent_with_no_folder_is_named_with_its_line() {
-        let text = "[[agent]]\nname = \"a\"\nfolder = \"/a\"\n\n[[agent]]\nname = \"b\"\n";
-        let wrong = checked(text).unwrap_err();
+        let text =
+            format!("[[agent]]\nname = \"a\"\nfolder = \"{ROOT}\"\n\n[[agent]]\nname = \"b\"\n");
+        let wrong = checked(&text).unwrap_err();
         assert!(
             wrong.starts_with("line 5 ") && wrong.contains("folder"),
             "{wrong}"

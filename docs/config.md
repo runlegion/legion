@@ -44,11 +44,11 @@ Each `[[agent]]` is an agent this machine runs: its `name`, and the `folder` it 
 
 ## Defaults
 
-Anything left out takes the default in the code: legion's for `[legion]`, rannoch's for its own sections. Who may see a memory is never a setting.
+Anything left out, or left blank, takes the default in the code: legion's for `[legion]`, rannoch's for its own sections. Who may see a memory is never a setting.
 
 ## Checking it
 
-Legion checks the file before it starts. A wrong value, a misspelled setting or section, an agent with no folder, or a file that is not valid TOML stops it, and it says which line is wrong:
+Legion checks the file before it starts. A wrong value, a path that is not a full one, a misspelled setting or section, an agent with no name or folder, or a file that is not valid TOML stops it, and it says which line is wrong:
 
 ```
 line 5 of the config file, in `agent`: missing field `folder`
@@ -70,7 +70,7 @@ Use defaults? [yes]
 
 Enter takes them. A person who says no is asked, crate by crate, which settings to change. Once anything has been changed, the question is "Keep these?" instead.
 
-Only a changed setting is written, so one that nobody changed follows the default in the code when that improves. The rest of the file is left alone, comments included. When the file does not say how the store saves, `synchronous = "full"` is written.
+Only a changed setting is written, so one that nobody changed follows the default in the code when that improves. The rest of the file is left alone, comments and line ends included. When the file does not say how the store saves, `synchronous = "full"` is written.
 
 A database that is already there is used as it is, and never overwritten. When the folder it goes in does not exist, `legion init` makes it. `legion start` never does: if the folder is gone, perhaps with a drive that is not plugged in, it says that the database cannot be opened.
 
