@@ -11,7 +11,9 @@ repository = "https://github.com/runlegion/legion"
 publish = false
 
 [workspace.dependencies]
+rannoch-core = { git = "https://github.com/runlegion/rannoch", tag = "v0.4.3" }
 rannoch-settings = { git = "https://github.com/runlegion/rannoch", tag = "v0.4.3" }
+rannoch-store = { git = "https://github.com/runlegion/rannoch", tag = "v0.4.3" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -12,9 +12,7 @@ publish.workspace = true
 legion-config = { path = "../legion-config" }
 
 [dev-dependencies]
-rannoch-settings.workspace = true
 serde = { version = "1", features = ["derive"] }
-tempfile = "3"
 
 [lints]
 workspace = true

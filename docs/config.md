@@ -1,6 +1,6 @@
 # The config file
 
-Legion has one config file, `.legion/legion.toml` in your home folder. It is all legion needs to start: the database is opened after. With no config file, legion only runs `legion init`.
+Legion has one config file, `.legion/legion.toml` in your home folder. It is all legion needs to start: the database is opened after. With no config file, `legion start` runs `legion init` first, and starts once it has been answered. With no person at a terminal it stops, and says to run `legion init`.
 
 The file is loaded once, with `rannoch_settings::load`. A change takes effect at the next restart.
 
@@ -56,9 +56,10 @@ What is inside rannoch's own sections is not checked. One with a value that cann
 
 ## Setting it up
 
-`legion init` will show the settings people care about and ask one question:
+`legion init` says whether there is already a database where it would go, shows the settings people care about, and asks one question:
 
 ```
+No database at /Users/you/.legion/legion.db. Legion will make one.
 PA          puck
 Database    /Users/you/.legion/legion.db
 Mesh        no
@@ -69,7 +70,17 @@ Enter takes them. A person who says no is asked, crate by crate, which settings 
 
 Only a changed setting is written, so one that nobody changed follows the default in the code when that improves. The rest of the file is left alone, comments included. When the file does not say how the store saves, `synchronous = "full"` is written.
 
-The `legion` program that will run this does not exist yet.
+A database that is already there is used as it is, and never overwritten.
+
+An agent passes the settings it wants, with one flag for each question, and is asked nothing:
+
+```
+legion init --pa jarvis --mesh yes
+```
+
+`legion init --help` lists the flags. With no person at a terminal, a setting with no flag is left as it is.
+
+`legion init` checks the file first, as `legion start` does. One with a mistake in it has to be put right by hand.
 
 ## Adding settings to a crate
 
@@ -89,6 +100,6 @@ Each crate brings its own section. No other crate reads it.
 
    `name` is what a person calls these settings. `show` puts one in the summary, so give it only to a setting that people care about. `path = true` marks a path. The kind of question comes from the setting: text, or yes and no.
 3. Implement `legion_config::Settings`: the section's name and the questions. The crate then reads its settings with `read()`.
-4. Add `Part::of::<TheType>()` to the program's list.
+4. Add `Part::of::<TheType>()` to the program's list, `PARTS` in `crates/legion/src/main.rs`.
 
 Two crates with the same section, or a question that fits no setting, are refused when the parts are gathered.
