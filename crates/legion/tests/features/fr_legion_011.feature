@@ -1,4 +1,4 @@
-# Generated from FR-LEGION-011 (revision 11). Do not hand-edit.
+# Generated from FR-LEGION-011 (revision 13). Do not hand-edit.
 Feature: Legion's settings are one file, and every setting has a default
 
   @criterion-01a2bdf6-281d-71a1-8120-9c08e5d9ca33
@@ -42,3 +42,10 @@ Feature: Legion's settings are one file, and every setting has a default
     When legion starts
     Then it stops, and says which line is wrong and that the folder is missing
     And the file is as the person left it
+
+  @criterion-01a2be9c-d7f0-7572-b318-2ddf65a6e667
+  Scenario: Legion is started twice
+    Given legion is running
+    When legion is started again
+    Then the second stops and says that legion is already running
+    And the first is still running

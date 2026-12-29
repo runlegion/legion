@@ -1,4 +1,4 @@
-# Generated from FR-LEGION-012 (revision 5). Do not hand-edit.
+# Generated from FR-LEGION-012 (revision 7). Do not hand-edit.
 Feature: A person or an agent sets legion up with legion init
 
   @criterion-01a2bde5-ca31-7533-909e-e699fd4649fa
@@ -45,3 +45,9 @@ Feature: A person or an agent sets legion up with legion init
     When a person starts legion and takes the defaults
     Then they were told that a database was found and will be kept
     And legion starts with that database, and everything in it is as it was
+
+  @criterion-01a2be9c-d937-7d13-bac5-e054ef1c6824
+  Scenario: The database goes in a folder that does not exist
+    Given a machine where legion has never been set up
+    When an agent runs legion init and passes a place for the database in a folder that does not exist
+    Then legion starts with its database in that place

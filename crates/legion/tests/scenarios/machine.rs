@@ -17,6 +17,9 @@ use crate::two_crates;
 /// How long legion has to say what a scenario waits for.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// How long to wait between looks at whether legion has ended.
+const TICK: Duration = Duration::from_millis(50);
+
 /// How long legion has to end, before it counts as one that goes on running.
 const GOING: Duration = Duration::from_millis(500);
 
@@ -204,6 +207,15 @@ impl Run {
 
     /// Waits until legion ends, and gives whether it ended well.
     pub(crate) fn ends(&mut self) -> bool {
+        let mut left = PATIENCE;
+        while self.child.try_wait().unwrap().is_none() {
+            // What legion says ends only when legion does.
+            if self.hear(TICK) == Err(RecvTimeoutError::Disconnected) {
+                break;
+            }
+            left = left.saturating_sub(TICK);
+            assert!(!left.is_zero(), "legion did not end\n{}", self.all());
+        }
         let well = self.child.wait().unwrap().success();
         // A Windows terminal ends when it is let go.
         self.terminal = None;
