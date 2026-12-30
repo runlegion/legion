@@ -53,6 +53,7 @@ has "$ctx" 'ACTION REQUIRED' 'a cut checkpoint loses the next steps'
 has "$(BROKEN=1 recover)" 'could not be read' 'a failed list is silent'
 has "$(BROKEN_ID=1 recover)" 'could not be read' 'a failed fetch is silent'
 has "$(EMPTY=1 recover)" LEGACY-SNOOZE 'the snooze fallback is missing'
+[[ "$(EMPTY=1 recover)" != *'Saved '* ]] || fail 'an age is shown with no checkpoint id'
 [[ -z "$(LEGION_REPO=unregistered recover)" ]] || fail 'an unregistered folder restored a checkpoint'
 
 banner() { bash "$CLAUDE_PLUGIN_ROOT/hooks/post-compact.sh" <<< "$event" 2>/dev/null | jq -r .hookSpecificOutput.additionalContext; }

@@ -66,7 +66,10 @@ AGE=""
 if [[ "$ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-7 ]]; then
   HEX="${ID:0:8}${ID:9:4}"
   MINUTES=$((($(date +%s) - 16#$HEX / 1000) / 60))
-  AGE="Saved $((MINUTES / 60)) h $((MINUTES % 60)) min ago. "
+  # Another machine's clock can be ahead of this one: then say nothing.
+  if [ "$MINUTES" -ge 0 ]; then
+    AGE="Saved $((MINUTES / 60)) h $((MINUTES % 60)) min ago. "
+  fi
 fi
 
 emit_context "SessionStart" "[Legion] LAST CHECKPOINT -- read this first
