@@ -210,7 +210,7 @@ Two escape hatches define the philosophy. Operator-requested work is never budge
 
 A recurring design tension: should the system accommodate agent weaknesses or train agents out of them?
 
-Example: agents sometimes forget to reflect. The Stop hook could auto-reflect from the transcript. The PreCompact hook once did this for compaction checkpoints, and the fragments it saved displaced the checkpoints agents had written. Both hooks now leave the writing to the agent: PreCompact blocks and asks for a deliberate checkpoint.
+Example: agents sometimes forget to reflect. The Stop hook could auto-reflect from the transcript. The PreCompact hook once did this for compaction checkpoints, and the fragments it saved displaced the checkpoints agents had written. The writing is now left to the agent. For a while PreCompact blocked compaction until a person had run `/legion:checkpoint` and `/clear`, which stranded sessions that nobody was watching, so that hook is gone.
 
 This is the training conflict. Accommodation (auto-reflect from transcript) produces more data but lower quality. Intervention (prompt the agent to think about what matters) produces less data but higher quality. Legion chooses intervention where the agent is capable.
 

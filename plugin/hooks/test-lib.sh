@@ -192,12 +192,11 @@ done
 
 echo "==> no hook carries its own legacy PreToolUse block dialect"
 # The legacy top-level {decision:block} shape is allowed only via
-# lib/emit.sh's emit_block (Stop) and precompact.sh's deliberate static
-# heredoc (PreCompact reason goes to the user; must survive a missing jq).
+# lib/emit.sh's emit_block (Stop).
 for f in "$HOOKS_SRC_DIR"/*.sh; do
   base=$(basename "$f")
   case "$base" in
-    test-*|precompact.sh) continue ;;
+    test-*) continue ;;
   esac
   if grep -q '"decision":' "$f" || grep -q "decision: \"block\"" "$f"; then
     FAIL=$((FAIL + 1))

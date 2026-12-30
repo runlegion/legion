@@ -1,6 +1,7 @@
 #!/bin/bash
 # Restores the agent's last deliberate checkpoint after compaction and after
-# /clear, which precompact.sh asks the operator to run (#1560).
+# /clear (#1560). Compaction is never blocked, so the checkpoint may be much
+# older than the summary: the text says how old it is.
 #
 # Its own hook, not part of post-compact.sh: Claude Code caps each hook's
 # additionalContext at 10,000 characters and shows only a 2,000-character
@@ -60,13 +61,21 @@ elif [ "${#CHECKPOINT}" -gt "$MAX" ]; then
 [Legion] CUT HERE. Read the rest before working: legion recall --repo $REPO $REST"
 fi
 
+# The id is a UUIDv7, so its first 48 bits are the time it was saved, in ms.
+AGE=""
+if [[ "$ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-7 ]]; then
+  HEX="${ID:0:8}${ID:9:4}"
+  MINUTES=$((($(date +%s) - 16#$HEX / 1000) / 60))
+  AGE="Saved $((MINUTES / 60)) h $((MINUTES % 60)) min ago. "
+fi
+
 emit_context "SessionStart" "[Legion] LAST CHECKPOINT -- read this first
-Use any compaction summary only as background. Ignore any other checkpoint that starts with [COMPACT CHECKPOINT].
+${AGE}Take anything that happened after it was saved from the compaction summary, if there is one. Ignore any other checkpoint that starts with [COMPACT CHECKPOINT].
 
 $CHECKPOINT
 
 --- ACTION REQUIRED ---
-1. Recover the assigned task, constraints, decisions and next action from the checkpoint.
+1. Recover the assigned task, constraints, decisions and next action from the checkpoint and the summary. Where they differ, follow the later one.
 2. Trust git over the checkpoint and the summary for what is committed or merged; do not redo merged work. Git does not decide what the specification requires, so verify the assignment and specification revision.
-3. If the checkpoint is missing or conflicts with the assignment, ask before editing.
+3. If neither gives the assignment, or they conflict with it, ask before editing.
 4. Resume within the original authority. Builders must leave specifications and acceptance criteria unchanged, run Legion recall and sym, and escalate conflicts to the caller."

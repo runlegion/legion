@@ -1371,7 +1371,9 @@ SESSIONSTART / COMPACT AND CLEAR:
     recover-checkpoint.sh (timeout 15s):
        Fires after context compaction and after /clear:
        - Restores the newest domain=checkpoint reflection in full, skipping
-         old [COMPACT CHECKPOINT] transcript fragments
+         old [COMPACT CHECKPOINT] transcript fragments, and says how long
+         ago it was saved; legion never blocks compaction, so anything later
+         comes from the compaction summary
        - Lists what to do next: recover the task, trust git for what is
          committed or merged, leave specifications unchanged
        - Its own hook because Claude Code caps each hook's output at 10,000
@@ -1388,13 +1390,6 @@ SESSIONSTART / COMPACT AND CLEAR:
        - Calls emit_boot_core (hooks/lib/boot-sections.sh) -- the SAME
          shared banner assembly session-start uses (#879)
        - Checks unread bullpen count
-
-PRECOMPACT:
-
-    precompact.sh (timeout 10s):
-       - Blocks compaction and asks the operator to run /legion:checkpoint,
-         then /clear
-       - Writes nothing to memory: the agent writes the checkpoint
 
 STOP:
 
@@ -1670,7 +1665,7 @@ PROJECT LAYOUT
     plugin/
         .claude-plugin/ Plugin manifest (plugin.json)
         bin/legion      Wrapper script dispatching to cached binary
-        hooks/          SessionStart, Stop, SubagentStop, PreCompact,
+        hooks/          SessionStart, Stop, SubagentStop,
                         PreToolUse, PostToolUse, UserPromptSubmit hooks
         commands/       Slash command skills
         agents/         Agent definitions (legion-prime, dungeon-master,

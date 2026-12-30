@@ -86,9 +86,7 @@ If you installed the plugin, these hooks fire automatically. Understanding them 
 
 **SessionStart (startup)** -- `setup-binary.sh` ensures the binary is present, then `session-start.sh` runs `legion recall` (BM25 search using the current git branch, falling back to `--latest`), `legion surface`, `legion status`, and `legion work --peek`. All output is injected as additionalContext so the agent starts with full situational awareness.
 
-**SessionStart (compact, clear)** -- `recover-checkpoint.sh` and `post-compact.sh` fire after context compaction and after `/clear`. The first restores the last full checkpoint. The second restores the agent's identity, with git log, git status, branch-specific recall, and the unread bullpen count. Any compaction summary is background only.
-
-**PreCompact** -- `precompact.sh` blocks compaction and asks you to run `/legion:checkpoint`, then `/clear`. It saves nothing itself: the agent writes the checkpoint.
+**SessionStart (compact, clear)** -- `recover-checkpoint.sh` and `post-compact.sh` fire after context compaction and after `/clear`. The first restores the last full checkpoint. The second restores the agent's identity, with git log, git status, branch-specific recall, and the unread bullpen count. Legion never blocks compaction. The recovery text says how old the checkpoint is, and the agent takes anything later from the compaction summary.
 
 **Stop** -- `stop.sh` prompts the agent to reflect, boost useful reflections, signal unresolved issues, read the bullpen, and complete any active kanban cards. Guarded by two mutexes: a reflected-marker (fires once per session) and a work-marker (skips if the session had no real work). The work marker is set by the PreToolUse hook.
 
