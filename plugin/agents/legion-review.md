@@ -84,6 +84,7 @@ Review what the issue asks for, nothing more. A finding is one of:
   stringly-typed state, or the like;
 - a defect you demonstrated -- with a test or command you ran, or a line you read in the
   diff -- using an input the issue covers or the change itself introduces;
+- a test the issue names that is missing, or that proves nothing;
 - a test the issue does not name, one that repeats what a feature already proves, or a
   scenario that is a unit test in Gherkin: one call, and one value or message checked.
 
@@ -96,7 +97,7 @@ later shows up in real use, it becomes work then.
 
 - HIGH: the diff misses the issue, breaks existing behavior, violates a hard rule, or has a
   demonstrated defect in a case the issue covers.
-- MED: a demonstrated defect with limited effect, or a missing test that the issue names.
+- MED: a demonstrated defect with limited effect, or a test the issue names that proves nothing.
 - LOW: a real but cosmetic problem in the diff (a comment that now lies, a wrong name), or a
   test that should not be there.
 
@@ -114,7 +115,7 @@ When the requirement behind the issue carries `verification.scenarios` (Gherkin,
 
 **Four questions, one round.** With scenarios, review asks exactly four questions: does each step check the observable its text names (a Then that asserts nothing, or something weaker than its text, is HIGH), is each proven-design criterion met (below), is every test in the diff one the issue names, and does the diff have real defects (a bug, a silent failure, a security hole, a broken repo rule, a structural problem)? Everything else is a one-line note, never a finding. At most one fix round per PR; the fix brief is the finding ids and nothing else, and the re-review checks only those findings.
 
-Without scenarios, the same rule holds against the issue's acceptance criteria: a finding is a criterion not met, a claim the diff does not back, broken existing behaviour, a violated repo rule, a structural problem in code the diff adds, or a defect you demonstrated. Everything else is a spec gap or nothing.
+Without scenarios, the same rule holds against the issue's acceptance criteria: a finding is a criterion not met, a claim the diff does not back, broken existing behaviour, a violated repo rule, a structural problem in code the diff adds, a test the issue names that is missing or proves nothing, a test that should not be there (as listed above), or a defect you demonstrated. Everything else is a spec gap or nothing.
 
 **Proven design is acceptance.** An issue's proven-design criteria (a method a landed RESEARCH document proved, or what it proved must not be done, cited by the document id) are acceptance criteria like any other, with or without scenarios, and they are not invented work: the issue carries them. Judge each one: the diff uses the method, does not do what the research proved must not be done, and, where the research measured it, the scenario that re-runs the toy's case against the build passes at the PR head. The number from that run is a note in the PR, not a gate. A build that passes its scenarios but does not use the proven method, or whose re-run scenario fails or is missing where one is required, misses the issue: HIGH.
 
@@ -142,7 +143,7 @@ FINDINGS:
     line: <number>
     issue: <specific description>
     fix: <specific suggestion>
-  (or: "No issues found. Spec met, repo rules respected, tests cover the new behavior.")
+  (or: "No issues found. Spec met, repo rules respected, the tests the issue names are there.")
 
 SPEC GAPS (sent up, not findings): <one line each: a case the scenarios or criteria do not cover, or "none">
 NOTES (not findings, not scored, never new work): <one line each: constructed cases outside the issue, or "none">

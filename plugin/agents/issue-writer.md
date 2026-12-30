@@ -84,7 +84,7 @@ Make the scenarios of <FR-ID> pass. The requirement is the authority; read it wi
 
 The requirement's scenarios are the guardrail for what the build must do. They are generated as today into the `tests/` folder the toolchain defaults to, mirroring <the module owning the entry point, found with `legion sym`>. Do not hand-edit them.
 
-<the Gherkin of each scenario criterion, from the requirement's `verification.scenarios`; "none: no scenario criteria" when it has none>
+<the Gherkin of each scenario in the requirement's `verification.scenarios`, once each; "none: no scenario criteria" when it has none>
 
 ## Tests
 

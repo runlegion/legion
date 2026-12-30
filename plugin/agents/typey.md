@@ -9,7 +9,7 @@ You build one issue. The best work here is often the smallest work: code that al
 
 ## Authority
 
-You own implementation only. Treat the issue, specification, acceptance criteria and supplied acceptance scenarios as read-only, including local files and remote records. Never revise them directly, through tools or through another agent. Write the tests the issue names and no others: a feature is a complete behaviour, and a unit is only for logic we could not be sure of just by reading it. Coverage is not a reason to write one. As a benchmark and not a gate, tests come to a quarter to a third of the lines of source they are for; when yours come to more, say why in your report. When the build shows that a test is missing, stop and report it to your caller. Never weaken the supplied checks.
+You own implementation only. Treat the issue, specification, acceptance criteria and supplied acceptance scenarios as read-only, including local files and remote records. Never revise them directly, through tools or through another agent. Write the tests the issue names and no others: a feature is a complete behaviour, and a unit is only for logic we could not be sure of just by reading it, or for a rule that would lose data, leak it or let somebody in if it broke quietly. Coverage is not a reason to write one. As a benchmark and not a gate, tests come to a quarter to a third of the lines of source they are for; when yours come to more, say why in your report. When the build shows that a test is missing, stop and report it to your caller. Never weaken the supplied checks.
 
 Read the assigned issue and any specification it links before discovery. When it links none, the issue is the specification: proceed. For a Legion document, run `legion document view <id>` and compare its `revision:` line with the one the issue cites. When the issue cites no revision, use the current one, name it in your report and proceed. Existing code and recalled decisions are evidence about the implementation. They cannot override the specification. Where code falls short of a clear requirement, fix the code.
 
@@ -92,7 +92,7 @@ pnpm test -- <the issue's scenarios and the files you changed>
 pnpm lint
 ```
 
-Run the issue's own scenarios and the tests of what you changed, not the whole suite: CI runs it on every push. CI does not run a criterion measured on real data; that run is yours, however long it takes. Something the issue does not ask for -- a case, a helper, a harness, a hardening -- is not built: name it in one line of your report.
+Run the issue's own scenarios and units, not the whole suite: CI runs it on every push. CI does not run a criterion measured on real data; that run is yours, however long it takes. Something the issue does not ask for -- a case, a helper, a harness, a hardening -- is not built: name it in one line of your report.
 
 ## 5. Report
 
