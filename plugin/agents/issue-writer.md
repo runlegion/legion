@@ -82,9 +82,16 @@ Make the scenarios of <FR-ID> pass. The requirement is the authority; read it wi
 
 ## Placement
 
-The requirement's scenarios are the guardrail for what the build must do. They are generated as today into the `tests/` folder the toolchain defaults to, mirroring <the module owning the entry point, found with `legion sym`>. Do not hand-edit them. Unit tests are the builder's; this issue lists none.
+The requirement's scenarios are the guardrail for what the build must do. They are generated as today into the `tests/` folder the toolchain defaults to, mirroring <the module owning the entry point, found with `legion sym`>. Do not hand-edit them.
 
-<the Gherkin of each scenario criterion, from the requirement's `verification.scenarios`; "none: no scenario criteria" when it has none>
+<the Gherkin of each scenario in the requirement's `verification.scenarios`, once each; "none: no scenario criteria" when it has none>
+
+## Tests
+
+- Features: <the title of each scenario above>
+- Units: <each unit in the requirement's `verification.tests`: what it proves, and why it earns a unit; "none" when it names none>
+
+A test that is not named here is not written. If the build shows that one is missing, it comes back to this issue first.
 
 ## Acceptance criteria
 
@@ -208,7 +215,7 @@ A short, vague issue is worse than a long, precise one. If you cannot write conc
 
 ### 2. Tests are part of the spec
 
-For issues that touch code, the acceptance criteria must name specific observables that an implementer can write as tests, in the form the template's acceptance criteria section asks for. They name no unit tests: unit tests are the builder's, written beside the code.
+For issues that touch code, the acceptance criteria must name specific observables that an implementer can write as tests, in the form the template's acceptance criteria section asks for. The template's Tests section names every test the issue adds, and nothing else is written. A feature is one complete behaviour, start to finish; what can go wrong on the way is a step inside it. A scenario that makes one call and checks one value is a unit test in Gherkin: fold it in or leave it out. Name a unit only for logic we could not be sure of just by reading it, and that no feature proves (maths against known answers, a rule over very many inputs, an order of events a feature cannot force), or for a rule that is easy to read but would lose data, leak it or let somebody in if it broke quietly. Give the reason in one line; "none" is the usual answer. Never ask for coverage.
 
 **Search before you write.** Before the issue names any type, function or module, look for it with `legion sym def`/`refs`/`list`. If something already does the job, the issue uses it; an issue that makes the implementer build a second copy is wrong.
 

@@ -50,9 +50,9 @@ without guessing.
    - `security`: injection, unchecked input, secrets, shell quoting -- in code the diff adds
 
    Every dimension prompt carries the same scope line, verbatim: "The authority is the spec's
-   scenarios and the issue's acceptance criteria. A case, test, field, abstraction or hardening
-   they do not name is not a finding: report it as a spec gap, one line, never as work for the
-   implementer." A dimension that returns invented work has over-claimed; drop it at
+   scenarios and the issue's acceptance criteria. Never ask for a case, test, field, abstraction
+   or hardening they do not name: report it as a spec gap, one line, never as work for the
+   implementer. A test in the diff that the issue does not name is a finding (LOW)." A dimension that returns invented work has over-claimed; drop it at
    verification.
 
    **Delegation discipline.** Spawn count is the cost of this stage, not the depth of any
@@ -130,7 +130,8 @@ without guessing.
 Inherited from the legion-review agent definition and non-negotiable: every finding cites
 file:line; claims the diff does not implement are HIGH; a finding is only what the agent
 definition lists -- the issue unmet, a false PR claim, broken existing behavior, a hard-rule
-violation, a structural problem in code the diff adds, or a demonstrated defect in a case the issue covers or the change introduces;
+violation, a structural problem in code the diff adds, a test the issue names that is missing or proves
+nothing, a test that should not be there, or a demonstrated defect in a case the issue covers or the change introduces;
 a constructed case outside the issue or its scenarios is a one-line spec gap, never a
 finding, never a HIGH, and never a new issue; no style arguments beyond the repo's own CLAUDE.md and lint gates; no
 code is written or fixed by this skill -- the fix loop belongs to the implementer.
