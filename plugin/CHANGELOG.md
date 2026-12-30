@@ -1,5 +1,79 @@
 # Legion Changelog
 
+## 0.44.17
+
+The named-tests release. Legion's own agents asked for too many tests, and many of them
+were unit tests written as Gherkin: one call, one value checked. The spec-writer wrote a
+scenario for every small criterion, the builders added tests of their own, and review sent
+back logic that had no unit test beside it. Now a scenario is one complete behaviour and
+may prove several criteria, a unit test is written only when the requirement or the issue
+names it and says why, and review no longer asks for coverage. This replaces the rule from
+0.44.13 that unit tests are the builder's and the spec names none. No agent has built from
+an issue under the new wording yet, so whether it leads to fewer tests is not known.
+
+Patch release: fixes to five agent definitions and one skill, and one additive change to the
+requirement document schema, which is compiled into the binary. No other code change, no
+new command or flag, and no database migration. PR #1584 carries all of PR #1542, which it
+supersedes.
+
+### Fixed
+
+- **A scenario is one behaviour and carries every criterion it proves** (PR #1584, #1541,
+  #1583). `plugin/agents/spec-writer.md` asked for one Gherkin scenario per scenario
+  criterion. It now asks for one per behaviour, tagged `@criterion-<id>` for each criterion
+  it proves, and its self-check is that every scenario criterion appears in exactly one
+  scenario. An internal function call is not a user behaviour, but a developer who uses a
+  package's published API is a user, and each thing they do through it is one scenario. A
+  requirement that only internal code calls is folded into the requirement that consumes
+  it. A scenario that makes one call and checks one value or message, that matters only to
+  somebody who has read the code, or that repeats another scenario's path is folded into
+  its behaviour or left out.
+- **The requirement schema accepts several criteria per scenario** (PR #1584, #1541). Each
+  `verification.scenarios[]` item in `plugin/schemas/requirement.schema.json` had room for
+  one `criterion_id`, so a scenario that proved three criteria could not be recorded. An
+  item now takes `criterion_ids`, a list of at least one id with no repeats. The single
+  `criterion_id` still validates, so stored requirements need no change. A store picks up
+  the new schema the next time the new binary runs `legion document create` for one of the
+  document types whose schema ships with the plugin; `legion document revise` alone does
+  not refresh it.
+- **Units are named in the spec and the issue, each with its reason** (PR #1584, #1583).
+  The spec-writer lists a unit in `verification.tests` on one of two grounds: logic we could
+  not be sure of just by reading it and that no scenario proves, such as maths against known
+  answers; or a rule that is easy to read but would lose data, leak it or let somebody in
+  if it broke quietly. "None" is the usual answer, and coverage is never a criterion.
+  `plugin/agents/issue-writer.md` adds a Tests section to issues built from scenarios, which
+  override the repo's template, listing the features and units by name. It gives the same
+  rule for issues that use the template.
+- **rusty and typey write the tests the issue names and no others** (PR #1584, #1583).
+  Both were told to add implementation tests of their own. When the build shows that a test
+  is missing, they now stop and report it to the caller. As a benchmark and not a gate,
+  tests come to a quarter to a third of the lines of source they are for; a builder whose
+  tests come to more says why in its report.
+- **Review stops asking for unit tests** (PR #1584, #1583). In
+  `plugin/agents/legion-review.md` and the `legion-review` skill, logic with no unit test is
+  no longer a finding, and neither is a line, error path or edge case that no test reaches.
+  A test the issue names that is missing is HIGH, and one that proves nothing is MED. A
+  test the issue does not name, one that repeats what a feature proves, or a scenario that
+  is a unit test in Gherkin is LOW, and the fix for an unnamed test is to take it out. When
+  tests pass the benchmark, the reviewer says which earn their place; the number itself is
+  never a finding.
+
+### Known issues
+
+- **Not tried in a build** (#1583). These are instructions, not enforcement. The schema
+  does not check that each criterion appears in exactly one scenario, and only review
+  catches a test the issue does not name. The Codex plugin check passed 5 of 5 on Linux
+  (codex-cli 0.177.4) at `720c1c2d`, but it covers that plugin, which this release changes
+  only in version, and says nothing about the new wording.
+- **The schema still describes `verification.tests` the old way** (#1583). Its description
+  says the field lists test names or file:line references "once implementation exists",
+  while the spec-writer now uses it for units named before the build. The field takes any
+  text, so both validate.
+- **Existing tests stay** (#1583). This release removes none of the tests already written.
+- **The issue templates are not part of this release** (#1583). The matching Tests wording
+  was merged separately in the runlegion, rafters-studio, huttspawn and ssilvius `.github`
+  repos. A repo that takes its template from anywhere else does not get it from this update.
+
 ## 0.44.16
 
 The checkpoint-recovery release. A session resumed mid-sentence after compaction, because
