@@ -1,5 +1,36 @@
 # Legion Changelog
 
+## 0.44.18
+
+The unblocked-compaction release. The Claude Code plugin no longer stops a session from
+compacting. Its hook answered every compaction with a block and asked for
+`/legion:checkpoint`, then `/clear`, but Claude Code shows that message only to the
+person, and an agent cannot type `/clear`. With nobody at the keyboard, the session filled
+up and stopped, which stranded two sessions on 2026-12-29 and 2026-12-30. Compaction now
+goes ahead, and the recovery text says how old the checkpoint is. The Codex plugin
+(`plugins/legion-codex`) is unchanged and still stops before compaction.
+
+Patch release: a fix to the Claude Code plugin's hooks and the docs. No change to the binary,
+no new command or flag, and no database migration. No real compaction has been run with this
+build.
+
+### Fixed
+
+- **Claude Code sessions compact without waiting for a person** (PR #1587, #1586).
+  `plugin/hooks/precompact.sh` and its `PreCompact` entry in `hooks.json` are gone. For Claude
+  Code only, this replaces the pause before compaction that #1560 asked for. Both stranded
+  sessions ran Claude Code 2.1.358, while one on 2.1.357 compacted three times with the block
+  in place. The newer version is the likely reason the block began to bite, but the plugin
+  versions differed too, so that is not proven. Nothing yet asks an agent for a checkpoint
+  before its context fills up, so the last one may be hours or days old.
+- **Recovery says how old the checkpoint is** (PR #1587, #1586). After a compaction or a
+  `/clear`, `recover-checkpoint.sh` told the agent to use the compaction summary only as
+  background, even when the summary was much newer than the checkpoint. It now says how long
+  ago the checkpoint was saved, in hours and minutes, and tells the agent to take anything
+  later from the summary and to follow the later of the two where they differ. Git still
+  overrides both on what is committed or merged. The age comes from the checkpoint's id; if
+  the id holds no usable time, no age is shown.
+
 ## 0.44.17
 
 The named-tests release. Legion's own agents asked for too many tests, and many of them
