@@ -1,8 +1,7 @@
 #!/bin/bash
 # Legion post-compact hook: aggressive re-orientation after context compaction,
-# and after /clear, which precompact.sh tells the operator to run once the
-# checkpoint is saved. Both leave the agent with no context but this output.
-# The compaction summary is STALE. This hook provides ground truth.
+# and after /clear. The summary, where there is one, can be wrong about what is
+# committed. This hook provides ground truth.
 #
 # The core banner (identity, operating contract, pending replies,
 # checkpoint, index status, watch status, current work)
