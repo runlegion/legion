@@ -198,7 +198,16 @@ pub fn poll_cycle(
                 let live = live_sessions();
                 if let Some(target) = nudge::find_live_session_for_workdir(&live, &repo.workdir) {
                     let has_data = nudge::repo_has_unread_inbox(db, &repo.name);
-                    if nudge::should_nudge(target.status, has_data, cooling) {
+                    let wanted = nudge::should_nudge(target.status, has_data, cooling);
+                    if wanted && target.name_shared {
+                        // #1589: the courier would find two sessions and send
+                        // nothing. No cooldown, so the next poll tries again.
+                        eprintln!(
+                            "[legion watch] could not nudge idle session for {}: \
+                             another live session is also named {:?}",
+                            repo.name, target.name
+                        );
+                    } else if wanted {
                         let prompt = nudge::build_courier_prompt(&repo.name, target);
                         match courier_dispatch(&prompt) {
                             Ok(()) => {
@@ -659,6 +668,7 @@ mod tests {
             cwd: NUDGE_TEST_WORKDIR.to_string(),
             name: "kelex".to_string(),
             status,
+            name_shared: false,
         }
     }
 
