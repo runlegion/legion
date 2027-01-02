@@ -17,6 +17,7 @@
 #![allow(dead_code)]
 
 use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,12 +51,42 @@ const READ_CHUNK_BYTES: usize = 4 * 1024;
 /// escaped string risks cutting a multi-char escape sequence in half.
 const OUTPUT_TAIL_LOSSY_BYTES: usize = 2 * 1024;
 
+/// Whether an environment variable belongs to one session, so neither the
+/// daemon nor an agent it wakes may inherit it (#1566). The `CLAUDE_` names
+/// that pass through are a person's own settings, to sign in or to run at all.
+pub(crate) fn is_session_var(name: &OsStr) -> bool {
+    let name = name.to_string_lossy();
+    match &*name {
+        "CLAUDE_CONFIG_DIR"
+        | "CLAUDE_CODE_OAUTH_TOKEN"
+        | "CLAUDE_CODE_CERT_STORE"
+        | "CLAUDE_CODE_GIT_BASH_PATH" => false,
+        _ if name.starts_with("CLAUDE_CODE_USE_")
+            || name.starts_with("CLAUDE_CODE_CLIENT_")
+            || (name.starts_with("CLAUDE_CODE_SKIP_") && name.ends_with("_AUTH")) =>
+        {
+            false
+        }
+        "CLAUDECODE"
+        | "LEGION_REPO"
+        | "LEGION_SELF_HEAL"
+        | "LEGION_NO_DAEMON"
+        | "LEGION_AUTO_WAKE"
+        | "LEGION_SPAWN_SOURCE"
+        | "LEGION_WAKE_ATTEMPT_ID" => true,
+        _ => ["CLAUDE_", "LEGION_SKIP_", "LEGION_BYPASS_"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix)),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PtySpawnOptions<'a> {
     pub bin: &'a str,
     pub args: &'a [&'a str],
     pub cwd: &'a Path,
-    /// Extra env to set on the child (appended to inherited env).
+    /// Extra env to set on the child, over the inherited env less its
+    /// session variables ([`is_session_var`]).
     pub env: &'a [(&'a str, &'a str)],
     pub cols: u16,
     pub rows: u16,
@@ -161,6 +192,9 @@ impl PtySession {
             cmd.args(opts.args);
         }
         cmd.cwd(opts.cwd);
+        for (name, _) in std::env::vars_os().filter(|(name, _)| is_session_var(name)) {
+            cmd.env_remove(name);
+        }
         for (k, v) in opts.env {
             cmd.env(k, v);
         }
@@ -496,6 +530,43 @@ mod tests {
             out.ends_with("THE-TAIL-MARKER"),
             "must keep the END of the buffer, not the start: {out:?}"
         );
+    }
+
+    #[test]
+    fn session_vars_are_told_from_the_rest() {
+        for name in [
+            "CLAUDECODE",
+            "CLAUDE_CODE_SESSION_ID",
+            "CLAUDE_CODE_MESSAGING_TOKEN",
+            "CLAUDE_PLUGIN_ROOT",
+            "CLAUDE_CODE_SKIP_PROMPT_HISTORY",
+            "LEGION_REPO",
+            "LEGION_SELF_HEAL",
+            "LEGION_NO_DAEMON",
+            "LEGION_AUTO_WAKE",
+            "LEGION_SPAWN_SOURCE",
+            "LEGION_WAKE_ATTEMPT_ID",
+            "LEGION_SKIP_STOP_BLOCK",
+            "LEGION_BYPASS_GREP",
+        ] {
+            assert!(is_session_var(OsStr::new(name)), "{name} is a session's");
+        }
+        for name in [
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "CLAUDE_CODE_USE_BEDROCK",
+            "CLAUDE_CODE_USE_VERTEX",
+            "CLAUDE_CODE_CLIENT_CERT",
+            "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+            "CLAUDE_CODE_CERT_STORE",
+            "CLAUDE_CODE_GIT_BASH_PATH",
+            "LEGION_DATA_DIR",
+            "LEGION_REPO_ROOT",
+            "PATH",
+            "HOME",
+        ] {
+            assert!(!is_session_var(OsStr::new(name)), "{name} passes through");
+        }
     }
 
     fn run_until<F: FnMut() -> bool>(deadline_ms: u64, mut f: F) -> bool {

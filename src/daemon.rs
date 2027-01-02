@@ -4,6 +4,7 @@
 /// 2. Watch          -- signal polling + auto-wake (the existing watch.rs loop)
 ///
 /// The daemon starts all tasks and shuts down cleanly on SIGINT/SIGTERM.
+use std::ffi::OsString;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -11,6 +12,7 @@ use std::time::Duration;
 use crate::channel;
 use crate::cluster::ClusterConfig;
 use crate::error::{LegionError, Result};
+use crate::pty::is_session_var;
 use crate::watch;
 
 /// PID lock file name for the daemon process (separate from watch.pid).
@@ -57,6 +59,14 @@ pub fn daemon_log_path() -> Result<PathBuf> {
 /// returns -- this function does NOT call `std::process::exit` so the caller
 /// retains control.
 pub fn spawn_detached(data_dir: &Path, port: u16) -> Result<()> {
+    // Resolve the current binary path so the child runs the same binary.
+    let binary = std::env::current_exe().map_err(LegionError::Io)?;
+    spawn_detached_with(&binary, data_dir, port)
+}
+
+/// DI seam for `spawn_detached`: a test hands in a stand-in `binary`, so it
+/// can see what the daemon would inherit without starting one (#1566).
+fn spawn_detached_with(binary: &Path, data_dir: &Path, port: u16) -> Result<()> {
     let pid_path = data_dir.join(DAEMON_PID_FILE);
     let ip = bind_addr(data_dir);
 
@@ -98,9 +108,6 @@ pub fn spawn_detached(data_dir: &Path, port: u16) -> Result<()> {
         )));
     }
 
-    // Resolve the current binary path so the child runs the same binary.
-    let binary = std::env::current_exe().map_err(LegionError::Io)?;
-
     // Ensure the log directory exists.
     let log_path = daemon_log_path()?;
     if let Some(log_dir) = log_path.parent() {
@@ -116,9 +123,8 @@ pub fn spawn_detached(data_dir: &Path, port: u16) -> Result<()> {
     // Clone the file handle for stderr.
     let log_file_stderr = log_file.try_clone()?;
 
-    let child = std::process::Command::new(&binary)
-        .env("LEGION_DATA_DIR", data_dir)
-        .args(["daemon", "--port", &port.to_string()])
+    let inherited = std::env::vars_os().map(|(name, _)| name);
+    let child = daemon_command(binary, data_dir, port, inherited)
         .stdout(std::process::Stdio::from(log_file))
         .stderr(std::process::Stdio::from(log_file_stderr))
         .stdin(std::process::Stdio::null())
@@ -142,6 +148,24 @@ pub fn spawn_detached(data_dir: &Path, port: u16) -> Result<()> {
     );
 
     Ok(())
+}
+
+/// The command that runs the daemon, without the variables among `inherited`
+/// (the names in this process's environment) that belong to the session
+/// starting it: the daemon would hand them to every agent it wakes (#1566).
+fn daemon_command(
+    binary: &Path,
+    data_dir: &Path,
+    port: u16,
+    inherited: impl Iterator<Item = OsString>,
+) -> std::process::Command {
+    let mut cmd = std::process::Command::new(binary);
+    for name in inherited.filter(|name| is_session_var(name)) {
+        cmd.env_remove(name);
+    }
+    cmd.env("LEGION_DATA_DIR", data_dir)
+        .args(["daemon", "--port", &port.to_string()]);
+    cmd
 }
 
 /// The address the daemon's HTTP channel server listens on: `daemon_bind`
@@ -734,6 +758,66 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::testutil::{env_under_polluted_parent, keep_env_dump, polluted_child, vars};
+
+    #[test]
+    fn daemon_command_drops_the_starting_sessions_variables() {
+        let polluted = [
+            "LEGION_REPO",
+            "LEGION_SELF_HEAL",
+            "LEGION_WAKE_ATTEMPT_ID",
+            "LEGION_SKIP_STOP_BLOCK",
+            "CLAUDECODE",
+            "CLAUDE_CODE_MESSAGING_TOKEN",
+            "LEGION_DATA_DIR",
+            "CLAUDE_CONFIG_DIR",
+            "PATH",
+        ];
+        let cmd = daemon_command(
+            Path::new("legion"),
+            Path::new("/data"),
+            4242,
+            polluted.iter().map(OsString::from),
+        );
+        let (set, removed): (Vec<_>, Vec<_>) = cmd.get_envs().partition(|(_, v)| v.is_some());
+        let mut removed: Vec<_> = removed.into_iter().map(|(name, _)| name).collect();
+        removed.sort();
+        let mut session_vars = polluted[..6].to_vec();
+        session_vars.sort_unstable();
+        assert_eq!(removed, session_vars);
+        assert_eq!(
+            set,
+            [("LEGION_DATA_DIR".as_ref(), Some("/data".as_ref()))],
+            "the data dir is the daemon's own; the rest is left as inherited"
+        );
+        assert!(cmd.get_args().eq(["daemon", "--port", "4242"]));
+    }
+
+    /// The process the test below starts: it plays a session starting the
+    /// daemon, with the stand-in `claude` in place of the daemon's binary.
+    #[cfg(unix)]
+    #[test]
+    fn polluted_daemon_spawn_child() {
+        let Some((_, dir)) = polluted_child() else {
+            return;
+        };
+        let port = std::net::TcpListener::bind((DEFAULT_BIND, 0))
+            .and_then(|listener| listener.local_addr())
+            .expect("free port")
+            .port();
+        spawn_detached_with(&dir.join("claude"), &dir, port).expect("spawn");
+        keep_env_dump(&dir, &dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spawn_detached_hands_the_daemon_none_of_the_sessions_variables() {
+        assert_eq!(
+            env_under_polluted_parent("daemon::tests::polluted_daemon_spawn_child", "daemon"),
+            vars(&[("CLAUDE_CONFIG_DIR", "/operator/config")])
+        );
+    }
 
     #[test]
     fn read_daemon_pid_parses_valid_pidfile() {
