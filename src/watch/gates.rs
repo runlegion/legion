@@ -374,7 +374,13 @@ pub fn poll_cycle(
             }
         };
 
-        match spawn_agent(&repo.workdir, &prompt, spawn_mode, attempt_id.as_deref()) {
+        match spawn_agent(
+            &repo.name,
+            &repo.workdir,
+            &prompt,
+            spawn_mode,
+            attempt_id.as_deref(),
+        ) {
             Ok(child) => {
                 let child_pid = child.id();
                 // Mark ALL signals as handled for THIS repo (per-repo tracking).

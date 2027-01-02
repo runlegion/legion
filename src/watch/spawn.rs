@@ -287,7 +287,10 @@ impl SpawnedChild {
     }
 }
 
+/// Wake an agent in `workdir`. `repo` is its identity: the hooks prefer
+/// `LEGION_REPO` over the folder, so the daemon's own must not reach it (#1566).
 pub fn spawn_agent(
+    repo: &str,
     workdir: &str,
     prompt: &str,
     mode: SpawnMode,
@@ -296,9 +299,13 @@ pub fn spawn_agent(
     match mode {
         SpawnMode::Print => {
             let mut cmd = std::process::Command::new("claude");
+            for (name, _) in std::env::vars_os().filter(|(n, _)| crate::pty::is_session_var(n)) {
+                cmd.env_remove(name);
+            }
             cmd.args(["--print", "-p", prompt])
                 .current_dir(workdir)
                 .env("LEGION_AUTO_WAKE", "1")
+                .env("LEGION_REPO", repo)
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null());
             if let Some(id) = attempt_id {
@@ -323,6 +330,7 @@ pub fn spawn_agent(
                 let mut e = vec![
                     ("LEGION_AUTO_WAKE", "1"),
                     ("LEGION_SPAWN_SOURCE", "watch-pty"),
+                    ("LEGION_REPO", repo),
                 ];
                 if let Some(id) = attempt_id {
                     e.push(("LEGION_WAKE_ATTEMPT_ID", id));
@@ -693,6 +701,154 @@ mod tests {
         assert!(matches!(err, LegionError::PtyControlUnsupported));
 
         let _ = spawned.kill();
+    }
+
+    // -- inherited environment (#1566) --------------------------------------
+
+    /// Names the spawn a re-run of this test binary makes; absent in a normal
+    /// run, where `polluted_spawn_child` does nothing.
+    #[cfg(unix)]
+    const CHILD_SPAWN_ENV: &str = "LEGION_TEST_POLLUTED_SPAWN";
+
+    /// The process `env_of_agent_spawned_by_polluted_parent` starts: it plays
+    /// a daemon holding another session's variables.
+    #[cfg(unix)]
+    #[test]
+    fn polluted_spawn_child() {
+        let Ok(kind) = std::env::var(CHILD_SPAWN_ENV) else {
+            return;
+        };
+        let data_dir = std::env::var("LEGION_DATA_DIR").expect("data dir");
+        let dir = Path::new(&data_dir);
+        let wake = |mode, id| spawn_agent("woken", &data_dir, "hi", mode, id).expect("spawn");
+        let (child, dump) = match kind.as_str() {
+            "print" => (Some(wake(SpawnMode::Print, None)), dir.join("env.out")),
+            "pty" => (
+                Some(wake(SpawnMode::Pty, Some("own-attempt"))),
+                dir.join("env.out"),
+            ),
+            _ => {
+                spawn_courier("hi").expect("courier");
+                (None, dir.join(COURIER_SCRATCH_DIR_NAME).join("env.out"))
+            }
+        };
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !dump.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(child);
+        std::fs::rename(&dump, dir.join("result")).expect("the stand-in claude wrote its env");
+    }
+
+    /// Spawn through a process whose environment is polluted, with a stand-in
+    /// `claude` on `PATH` that writes down the environment it was given.
+    /// It then waits on its terminal, so the prompt paste has a reader.
+    #[cfg(unix)]
+    fn env_of_agent_spawned_by_polluted_parent(
+        kind: &str,
+    ) -> std::collections::HashMap<String, String> {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let claude = dir.path().join("claude");
+        std::fs::write(
+            &claude,
+            "#!/bin/sh\nenv > env.part && mv env.part env.out\nexec cat >/dev/null\n",
+        )
+        .expect("write claude");
+        std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+
+        let out = std::process::Command::new(std::env::current_exe().expect("exe"))
+            .args([
+                "watch::spawn::tests::polluted_spawn_child",
+                "--exact",
+                "--nocapture",
+            ])
+            .env_clear()
+            .env("HOME", dir.path())
+            .env(CHILD_SPAWN_ENV, kind)
+            .env("PATH", format!("{}:/usr/bin:/bin", dir.path().display()))
+            .env("LEGION_DATA_DIR", dir.path())
+            .env("LEGION_REPO", "edi")
+            .env("LEGION_SELF_HEAL", "0")
+            .env("LEGION_WAKE_ATTEMPT_ID", "another-attempt")
+            .env("LEGION_SPAWN_SOURCE", "another-source")
+            .env("LEGION_SKIP_STOP_BLOCK", "1")
+            .env("LEGION_BYPASS_GREP", "1")
+            .env("CLAUDECODE", "1")
+            .env("CLAUDE_CODE_SESSION_ID", "another-session")
+            .env("CLAUDE_CODE_ENABLE_AUTO_MODE", "1")
+            .env("CLAUDE_CODE_MESSAGING_SOCKET", "/another/socket")
+            .env("CLAUDE_CODE_MESSAGING_TOKEN", "another-token")
+            .env("CLAUDE_CONFIG_DIR", "/operator/config")
+            .output()
+            .expect("run child");
+        assert!(
+            out.status.success(),
+            "{kind}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        std::fs::read_to_string(dir.path().join("result"))
+            .expect("env dump")
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .filter(|(name, _)| name.starts_with("LEGION_") || name.starts_with("CLAUDE"))
+            .filter(|(name, _)| ![CHILD_SPAWN_ENV, "LEGION_DATA_DIR"].contains(name))
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect()
+    }
+
+    #[cfg(unix)]
+    fn vars(pairs: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+            .collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn print_wake_from_a_polluted_daemon_gets_its_own_identity() {
+        assert_eq!(
+            env_of_agent_spawned_by_polluted_parent("print"),
+            vars(&[
+                ("LEGION_AUTO_WAKE", "1"),
+                ("LEGION_REPO", "woken"),
+                ("CLAUDE_CONFIG_DIR", "/operator/config"),
+            ])
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pty_wake_from_a_polluted_daemon_gets_its_own_identity() {
+        assert_eq!(
+            env_of_agent_spawned_by_polluted_parent("pty"),
+            vars(&[
+                ("LEGION_AUTO_WAKE", "1"),
+                ("LEGION_SPAWN_SOURCE", "watch-pty"),
+                ("LEGION_REPO", "woken"),
+                ("LEGION_WAKE_ATTEMPT_ID", "own-attempt"),
+                ("CLAUDE_CONFIG_DIR", "/operator/config"),
+            ])
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn courier_from_a_polluted_daemon_keeps_its_protections() {
+        assert_eq!(
+            env_of_agent_spawned_by_polluted_parent("courier"),
+            vars(&[
+                ("LEGION_AUTO_WAKE", "1"),
+                ("LEGION_SPAWN_SOURCE", "watch-pty"),
+                ("LEGION_REPO", COURIER_SCRATCH_DIR_NAME),
+                ("CLAUDE_CODE_ENABLE_AUTO_MODE", "0"),
+                ("CLAUDE_CODE_MESSAGING_SOCKET", ""),
+                ("CLAUDE_CODE_MESSAGING_TOKEN", ""),
+                ("CLAUDE_CONFIG_DIR", "/operator/config"),
+            ])
+        );
     }
 
     // -- bracketed paste (#649) ---------------------------------------------
