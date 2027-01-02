@@ -1483,6 +1483,58 @@ mod tests {
         assert_eq!(attempts[0].repo_name, "platform");
     }
 
+    /// The process the test below starts: it plays a daemon holding another
+    /// session's variables, with a stand-in `claude` on `PATH`.
+    #[cfg(unix)]
+    #[test]
+    fn polluted_poll_child() {
+        let Some((_, dir)) = crate::testutil::polluted_child() else {
+            return;
+        };
+        let (db, _index, _dir) = test_storage();
+        let config = WatchConfig {
+            stagger_secs: 0,
+            repos: vec![WatchRepoConfig {
+                name: "woken".to_string(),
+                workdir: dir.display().to_string(),
+                agent: None,
+                broadcast_tags: Vec::new(),
+                extra: toml::Table::new(),
+            }],
+            ..WatchConfig::default()
+        };
+        db.insert_reflection("kelex", "@woken question:can you look at this", "team")
+            .expect("insert signal");
+
+        let mut tracker = AgentTracker::new();
+        let spawned = poll_cycle(
+            &db,
+            &config,
+            &mut CooldownTracker::new(0, None, None),
+            &mut tracker,
+            None,
+            None,
+            None,
+            SpawnMode::Print,
+            &mut NudgeCooldownTracker::new(0),
+            &|| Vec::new(),
+            &mut |_prompt: &str| Ok(()),
+        )
+        .expect("poll");
+        assert_eq!(spawned, 1);
+        crate::testutil::keep_env_dump(&dir, &dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn poll_cycle_wakes_an_agent_under_its_own_repos_name() {
+        let env = crate::testutil::env_under_polluted_parent(
+            "watch::gates::tests::polluted_poll_child",
+            "poll",
+        );
+        assert_eq!(env.get("LEGION_REPO").map(String::as_str), Some("woken"));
+    }
+
     #[test]
     fn poll_cycle_wakes_only_the_owner_when_both_entries_are_configured() {
         // Co-presence: the delegated entry and its owner are BOTH in watch.toml,

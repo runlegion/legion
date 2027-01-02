@@ -52,12 +52,21 @@ const READ_CHUNK_BYTES: usize = 4 * 1024;
 const OUTPUT_TAIL_LOSSY_BYTES: usize = 2 * 1024;
 
 /// Whether an environment variable belongs to one session, so neither the
-/// daemon nor an agent it wakes may inherit it (#1566). `CLAUDE_CONFIG_DIR`
-/// and `CLAUDE_CODE_OAUTH_TOKEN` are the operator's, not a session's.
+/// daemon nor an agent it wakes may inherit it (#1566). The `CLAUDE_` names
+/// that pass through are a person's own settings, to sign in or to run at all.
 pub(crate) fn is_session_var(name: &OsStr) -> bool {
     let name = name.to_string_lossy();
     match &*name {
-        "CLAUDE_CONFIG_DIR" | "CLAUDE_CODE_OAUTH_TOKEN" => false,
+        "CLAUDE_CONFIG_DIR"
+        | "CLAUDE_CODE_OAUTH_TOKEN"
+        | "CLAUDE_CODE_CERT_STORE"
+        | "CLAUDE_CODE_GIT_BASH_PATH" => false,
+        _ if name.starts_with("CLAUDE_CODE_USE_")
+            || name.starts_with("CLAUDE_CODE_CLIENT_")
+            || (name.starts_with("CLAUDE_CODE_SKIP_") && name.ends_with("_AUTH")) =>
+        {
+            false
+        }
         "CLAUDECODE"
         | "LEGION_REPO"
         | "LEGION_SELF_HEAL"
@@ -530,6 +539,7 @@ mod tests {
             "CLAUDE_CODE_SESSION_ID",
             "CLAUDE_CODE_MESSAGING_TOKEN",
             "CLAUDE_PLUGIN_ROOT",
+            "CLAUDE_CODE_SKIP_PROMPT_HISTORY",
             "LEGION_REPO",
             "LEGION_SELF_HEAL",
             "LEGION_NO_DAEMON",
@@ -544,6 +554,12 @@ mod tests {
         for name in [
             "CLAUDE_CONFIG_DIR",
             "CLAUDE_CODE_OAUTH_TOKEN",
+            "CLAUDE_CODE_USE_BEDROCK",
+            "CLAUDE_CODE_USE_VERTEX",
+            "CLAUDE_CODE_CLIENT_CERT",
+            "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+            "CLAUDE_CODE_CERT_STORE",
+            "CLAUDE_CODE_GIT_BASH_PATH",
             "LEGION_DATA_DIR",
             "LEGION_REPO_ROOT",
             "PATH",

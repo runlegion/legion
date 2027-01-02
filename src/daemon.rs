@@ -59,6 +59,14 @@ pub fn daemon_log_path() -> Result<PathBuf> {
 /// returns -- this function does NOT call `std::process::exit` so the caller
 /// retains control.
 pub fn spawn_detached(data_dir: &Path, port: u16) -> Result<()> {
+    // Resolve the current binary path so the child runs the same binary.
+    let binary = std::env::current_exe().map_err(LegionError::Io)?;
+    spawn_detached_with(&binary, data_dir, port)
+}
+
+/// DI seam for `spawn_detached`: a test hands in a stand-in `binary`, so it
+/// can see what the daemon would inherit without starting one (#1566).
+fn spawn_detached_with(binary: &Path, data_dir: &Path, port: u16) -> Result<()> {
     let pid_path = data_dir.join(DAEMON_PID_FILE);
     let ip = bind_addr(data_dir);
 
@@ -100,9 +108,6 @@ pub fn spawn_detached(data_dir: &Path, port: u16) -> Result<()> {
         )));
     }
 
-    // Resolve the current binary path so the child runs the same binary.
-    let binary = std::env::current_exe().map_err(LegionError::Io)?;
-
     // Ensure the log directory exists.
     let log_path = daemon_log_path()?;
     if let Some(log_dir) = log_path.parent() {
@@ -119,7 +124,7 @@ pub fn spawn_detached(data_dir: &Path, port: u16) -> Result<()> {
     let log_file_stderr = log_file.try_clone()?;
 
     let inherited = std::env::vars_os().map(|(name, _)| name);
-    let child = daemon_command(&binary, data_dir, port, inherited)
+    let child = daemon_command(binary, data_dir, port, inherited)
         .stdout(std::process::Stdio::from(log_file))
         .stderr(std::process::Stdio::from(log_file_stderr))
         .stdin(std::process::Stdio::null())
@@ -753,6 +758,8 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use crate::testutil::{env_under_polluted_parent, keep_env_dump, polluted_child, vars};
 
     #[test]
     fn daemon_command_drops_the_starting_sessions_variables() {
@@ -785,6 +792,31 @@ mod tests {
             "the data dir is the daemon's own; the rest is left as inherited"
         );
         assert!(cmd.get_args().eq(["daemon", "--port", "4242"]));
+    }
+
+    /// The process the test below starts: it plays a session starting the
+    /// daemon, with the stand-in `claude` in place of the daemon's binary.
+    #[cfg(unix)]
+    #[test]
+    fn polluted_daemon_spawn_child() {
+        let Some((_, dir)) = polluted_child() else {
+            return;
+        };
+        let port = std::net::TcpListener::bind((DEFAULT_BIND, 0))
+            .and_then(|listener| listener.local_addr())
+            .expect("free port")
+            .port();
+        spawn_detached_with(&dir.join("claude"), &dir, port).expect("spawn");
+        keep_env_dump(&dir, &dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spawn_detached_hands_the_daemon_none_of_the_sessions_variables() {
+        assert_eq!(
+            env_under_polluted_parent("daemon::tests::polluted_daemon_spawn_child", "daemon"),
+            vars(&[("CLAUDE_CONFIG_DIR", "/operator/config")])
+        );
     }
 
     #[test]

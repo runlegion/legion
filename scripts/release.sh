@@ -1255,15 +1255,17 @@ activate_local() {
     fi
   fi
 
-  nohup "$DATA_BIN" daemon --port 3131 >/tmp/legion-daemon.log 2>&1 &
-  disown || true
+  # Through daemon-spawn, which drops this session's variables (#1566). The
+  # daemon inherits the ignored hangup, so it outlives this terminal.
+  (trap '' HUP; "$DATA_BIN" daemon-spawn --port 3131) \
+    || fail "daemon-spawn could not start the daemon -- its reason is above"
   sleep 2
 
   # Verify the new daemon actually came up on the new version. An empty body
   # means it failed to bind/crashed -- do NOT report success on a dead daemon.
   HEALTH="$(curl -s http://127.0.0.1:3131/health 2>/dev/null || true)"
   case "$HEALTH" in
-    "")          fail "daemon did not come back up (empty /health) -- see /tmp/legion-daemon.log" ;;
+    "")          fail "daemon did not come back up (empty /health) -- see ~/Library/Logs/legion/daemon.log on macOS, \${XDG_STATE_HOME:-~/.local/state}/legion/daemon.log elsewhere" ;;
     *"${NEW}"*)  info "daemon restarted on ${NEW}: ${HEALTH}" ;;
     *)           fail "daemon /health does not report ${NEW}: ${HEALTH}" ;;
   esac
