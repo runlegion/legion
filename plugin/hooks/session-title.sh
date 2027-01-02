@@ -3,10 +3,12 @@
 # last four characters of its session id, as in `legion 74cf` (#1589).
 #
 # Claude Code names an unnamed session after its first prompt, so two
-# sessions started with the same words share a name, and watch's courier,
-# which is given only the name, can reach neither. The id keeps two sessions
-# in one repo apart; its end, because a UUIDv7 starts with the time. SessionStart's
-# sessionTitle does not apply after /clear; a prompt follows every start.
+# sessions started with the same words share a name, and watch's courier can
+# reach neither: it is given the pid too, but the list of agents it sees shows
+# no pids, so only the name can pick a session. The id keeps two sessions in
+# one repo apart; its end, because a UUIDv7 starts with the time.
+# SessionStart's sessionTitle does not apply after /clear; a prompt follows
+# every start.
 #
 # `session_title` is in the payload only when the session has a name someone
 # set: the person, or this hook on an earlier prompt. That name is kept.

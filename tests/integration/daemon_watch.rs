@@ -495,11 +495,11 @@ fn session_lock_hook_records_session_not_live_wrapper() {
 }
 
 /// #1589: an idle session with mail is not nudged when another live session
-/// has its name, and the log says so. The courier is given only the name, so
-/// it finds two and sends nothing. `waiting` is a status watch does not nudge,
-/// but that session still answers to the name. `smugglr`, whose name is its
-/// own, is nudged in the same poll; it is last in watch.toml, so its line
-/// means the others have been decided.
+/// has its name, and the log says so. Only the name can pick a session from the
+/// list the courier sees, so it finds two and sends nothing. `waiting` is a
+/// status watch does not nudge, but that session still answers to the name.
+/// `smugglr`, whose name is its own, is nudged in the same poll; it is last in
+/// watch.toml, so its line means the others have been decided.
 ///
 /// The built `legion watch` runs on a temporary data dir. `PATH` holds a stub
 /// `claude` and the system tools only, so no real session can be reached.

@@ -90,8 +90,9 @@ pub struct LiveSession {
     pub cwd: String,
     pub name: String,
     pub status: SessionStatus,
-    /// Another running session answers to the same `name` (#1589), so a
-    /// courier, which is given only the name, could not tell the two apart.
+    /// Another running session answers to the same `name` (#1589). A courier
+    /// is given the pid too, but the list of agents it sees shows no pids, so
+    /// only the name can pick a session, and it could not tell the two apart.
     pub(super) name_shared: bool,
 }
 
@@ -711,6 +712,29 @@ mod tests {
             "an unrecognized status value must drop only its own row"
         );
         assert_eq!(sessions[0].name, "kelex");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_name_is_shared_only_with_a_session_that_has_a_process() {
+        // #1589: a listed session with no process cannot be sent a message,
+        // so it must not stop the nudge to one that can.
+        let sessions = sessions_from_fake_agents(
+            r#"[
+            {"pid":1,"cwd":"/tmp/a","kind":"interactive","name":"reachable","status":"idle"},
+            {"cwd":"/tmp/b","kind":"background","name":"reachable","state":"blocked"},
+            {"pid":2,"cwd":"/tmp/c","kind":"interactive","name":"twice","status":"idle"},
+            {"pid":3,"cwd":"/tmp/d","kind":"interactive","name":"twice","status":"idle"}
+        ]"#,
+        );
+        let shared: Vec<(&str, bool)> = sessions
+            .iter()
+            .map(|s| (s.name.as_str(), s.name_shared))
+            .collect();
+        assert_eq!(
+            shared,
+            [("reachable", false), ("twice", true), ("twice", true)]
+        );
     }
 
     // -- skip_summary_should_log dedupe (#1001) ----------------------------------
