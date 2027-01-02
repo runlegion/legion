@@ -1,5 +1,50 @@
 # Legion Changelog
 
+## 0.44.19
+
+The own-identity release. Two sessions that began with the same words had the same name, so
+watch's nudge reached neither, while its log said both had been nudged. And a daemon restarted
+from inside a session handed that session's variables, its identity among them, to every agent
+it woke. Sessions now get names of their own, and a woken agent gets its own repo's identity.
+
+**Check the daemon after updating.** One that is already running keeps the variables it was
+started with until 0.44.19 restarts it once. That normally happens by itself: the first `legion`
+call through the updated plugin, or the next new session, installs the new binary, and the new
+binary does the restart. It does not happen if the download fails, and the new daemon can die
+with the hook that started it (#1448, still open). If `http://localhost:3131/health` does not
+answer with 0.44.19, run `legion daemon-restart` once `legion --version` says 0.44.19. Doing
+that from inside a session is now safe.
+
+Patch release: two fixes, in the binary and the Claude Code plugin's hooks. No new command or
+flag, and no database migration. `scripts/release.sh --activate` now starts the daemon through
+`legion daemon-spawn`, and that step has not been run.
+
+### Fixed
+
+- **Sessions that start with the same words can each be nudged** (PR #1591, #1589). Claude Code
+  names a session after its first prompt, and the courier that carries a nudge can only pick
+  a session by name, so it found two and sent nothing. A new hook, `session-title.sh`, names
+  a session at its next prompt for its repo and the end of its session id, as in `legion 74cf`.
+  It leaves alone a name a person gave, and any session outside a registered repo. If two live
+  sessions still share a name, watch starts no courier, logs `could not nudge idle session`
+  with the shared name, and tries again at the next poll. In a live run, two sessions cleared
+  and started with the same words were both nudged while idle and got their mail. Watch still
+  logs "nudged" when a courier starts and then fails for another reason.
+- **A woken agent no longer inherits the session that restarted the daemon** (PR #1590, #1566).
+  On 2026-12-23 a daemon carrying `LEGION_REPO=edi` woke two other repos' agents, and both took
+  edi's session lock. The daemon now starts without the starting session's variables, and every
+  wake drops them again and sets `LEGION_REPO` to the repo being woken. Dropped are `CLAUDECODE`,
+  the `LEGION_*` variables that belong to one session, such as `LEGION_SELF_HEAL` and
+  `LEGION_SKIP_*`, and every `CLAUDE_*` variable, even one you exported yourself, except these:
+  - for signing in, through Bedrock, Vertex and the like too: `CLAUDE_CODE_OAUTH_TOKEN`,
+    `CLAUDE_CODE_USE_*`, `CLAUDE_CODE_SKIP_*_AUTH`, `CLAUDE_CODE_CLIENT_*` and
+    `CLAUDE_CODE_CERT_STORE`;
+  - for running at all: `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_GIT_BASH_PATH`.
+
+  Variables with other prefixes, such as `ANTHROPIC_*` and `AWS_*`, still pass through. The
+  daemon no longer sees `CLAUDE_PLUGIN_ROOT`, so it ignores verb files added to the plugin's
+  `verbs` folder; set `LEGION_VERBS_DIR` instead. The tests use a stand-in for `claude`.
+
 ## 0.44.18
 
 The unblocked-compaction release. The Claude Code plugin no longer stops a session from
