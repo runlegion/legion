@@ -134,3 +134,14 @@ emit_context() {
     }
   }'
 }
+
+# emit_title TITLE -- UserPromptSubmit: set the session's title, as /rename
+# does.
+emit_title() {
+  jq -n --arg title "$1" '{
+    "hookSpecificOutput": {
+      "hookEventName": "UserPromptSubmit",
+      "sessionTitle": $title
+    }
+  }'
+}

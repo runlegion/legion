@@ -133,7 +133,7 @@ hooks it replaced, so the boundary above applies to it unchanged.
 
 The hooks deliberately absent from the table -- `session-start.sh`,
 `session-end.sh`, `post-compact.sh`, `recover-checkpoint.sh`, `post-edit-index.sh`,
-`post-task-state.sh`, `identity-chain-load.sh`, `uncertainty-emit-on-task.sh`,
+`post-task-state.sh`, `identity-chain-load.sh`, `session-title.sh`, `uncertainty-emit-on-task.sh`,
 `uncertainty-witness-on-completion.sh`, `setup-binary.sh`, `subagent-stop.sh`, and
 the `_legion-*.sh` sourced helpers -- refuse nothing at all. There is no verdict to record for a
 hook with no refusal in it.

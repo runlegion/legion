@@ -493,3 +493,105 @@ fn session_lock_hook_records_session_not_live_wrapper() {
     );
     assert!(alive, "the recorded pid must outlive the wrapper");
 }
+
+/// #1589: an idle session with mail is not nudged when another live session
+/// has its name, and the log says so. Only the name can pick a session from the
+/// list the courier sees, so it finds two and sends nothing. `waiting` is a
+/// status watch does not nudge, but that session still answers to the name.
+/// `smugglr`, whose name is its own, is nudged in the same poll; it is last in
+/// watch.toml, so its line means the others have been decided.
+///
+/// The built `legion watch` runs on a temporary data dir. `PATH` holds a stub
+/// `claude` and the system tools only, so no real session can be reached.
+#[cfg(unix)]
+#[test]
+fn watch_does_not_claim_to_nudge_a_session_that_shares_its_name() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let data_dir = tempfile::tempdir().unwrap();
+    let data = data_dir.path();
+    let repos = ["legion", "platform", "eavesdrop", "smugglr"];
+
+    std::fs::write(data.join("watch.toml"), "health_threshold_pct = 1000.0\n").unwrap();
+    for repo in repos {
+        let workdir = data.join(repo);
+        std::fs::create_dir(&workdir).unwrap();
+        seed_watch_toml(data, &[(repo, &workdir)]);
+    }
+
+    let row = |cwd: &str, name: &str, status: &str| {
+        serde_json::json!({
+            "pid": 424_242, "kind": "interactive", "cwd": data.join(cwd),
+            "name": name, "status": status,
+        })
+    };
+    let roster = serde_json::json!([
+        row("legion", "Load checkpoint", "idle"),
+        row("platform", "Load checkpoint", "idle"),
+        row("eavesdrop", "Open agents", "idle"),
+        row("elsewhere", "Open agents", "waiting"),
+        row("smugglr", "Reconnect sync", "idle"),
+    ]);
+    std::fs::write(data.join("roster.json"), roster.to_string()).unwrap();
+    let bin = data.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let claude = bin.join("claude");
+    std::fs::write(
+        &claude,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = agents ] && cat '{}'\nexit 0\n",
+            data.join("roster.json").display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    // Each repo's inbox has been read once, then one post arrives; each
+    // repo's session lock names this live test process.
+    warm_schema(data);
+    let pid = std::process::id().to_string();
+    for repo in repos {
+        run_ok(legion_cmd(data).args(["inbox", "--repo", repo]));
+        run_ok(legion_cmd(data).args(["watch", "session-start", "--repo", repo, "--pid", &pid]));
+    }
+    run_ok(legion_cmd(data).args(["post", "--repo", "rafters", "--text", "new palette"]));
+
+    let log_path = data.join("watch.log");
+    let mut watch = legion_cmd(data)
+        .arg("watch")
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::fs::File::create(&log_path).unwrap())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let mut log = String::new();
+    while !log.contains("skipping smugglr: active session") && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        log = std::fs::read_to_string(&log_path).unwrap();
+    }
+    let _ = watch.kill();
+    let _ = watch.wait();
+
+    assert!(
+        log.contains("nudged idle session for smugglr"),
+        "a session whose name is its own is nudged:\n{log}"
+    );
+    for (repo, name) in [
+        ("legion", "Load checkpoint"),
+        ("platform", "Load checkpoint"),
+        ("eavesdrop", "Open agents"),
+    ] {
+        assert!(
+            !log.contains(&format!("nudged idle session for {repo}")),
+            "{repo} got no message, so watch must not say it did:\n{log}"
+        );
+        assert!(
+            log.contains(&format!(
+                "could not nudge idle session for {repo}: another live session is also named {name:?}"
+            )),
+            "the log must say why {repo} was not nudged:\n{log}"
+        );
+    }
+}
